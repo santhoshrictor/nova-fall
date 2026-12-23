@@ -1,0 +1,12 @@
+# OS & Editor Temp Files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# Future Build / Packaging Outputs
+node_modules/
+dist/
+build/
+out/
+*.zip
