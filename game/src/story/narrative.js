@@ -220,10 +220,10 @@ export const Characters = {
         personality: 'Authoritative, veteran commander of Solara Fleet Operations.'
     },
     elyraan: {
-        name: 'Elyraan',
+        name: 'Eliron',
         role: 'Space Ranger',
         portrait: '👨‍🚀',
-        personality: 'Determined, resourceful, survival-focused.'
+        personality: 'Rookie Space Ranger — eager, resourceful, survival-focused.'
     },
     friday: {
         name: 'FRIDAY',
@@ -400,7 +400,7 @@ export class StoryManager {
         this.missionObjectives = [
             { 
                 id: '1.1', 
-                text: 'Dock at Aurelia Skyport to investigate the station core', 
+                text: 'Dock at Aurelia Skyport to integrate FRIDAY AI', 
                 active: true, 
                 complete: false 
             }
@@ -412,13 +412,13 @@ export class StoryManager {
         this.missionObjectives = [
             { 
                 id: '1.1', 
-                text: 'Dock at Aurelia Skyport to investigate the station core', 
+                text: 'Dock at Aurelia Skyport to integrate FRIDAY AI', 
                 active: false, 
                 complete: true 
             },
             { 
                 id: '1.2', 
-                text: 'Plot trajectory to The Observatory and recover sector star-charts', 
+                text: 'Fly to Abandoned Ranger Outpost to repair your ship & refill fuel', 
                 active: true, 
                 complete: false 
             }
@@ -430,13 +430,13 @@ export class StoryManager {
         this.missionObjectives = [
             { 
                 id: '1.2', 
-                text: 'Plot trajectory to The Observatory and recover sector star-charts', 
+                text: 'Fly to Abandoned Ranger Outpost to repair your ship & refill fuel', 
                 active: false, 
                 complete: true 
             },
             { 
                 id: '1.3', 
-                text: 'Travel to Abandoned Ranger Outpost to scavenge fuel & boost thrusters', 
+                text: 'Locate the Drifted Relay Satellite and pilot it back into orbit', 
                 active: true, 
                 complete: false 
             }
@@ -448,13 +448,13 @@ export class StoryManager {
         this.missionObjectives = [
             { 
                 id: '1.3', 
-                text: 'Travel to Abandoned Ranger Outpost to scavenge fuel & boost thrusters', 
+                text: 'Locate the Drifted Relay Satellite and pilot it back into orbit', 
                 active: false, 
                 complete: true 
             },
             { 
                 id: '1.4', 
-                text: 'Align Drifting Relay Satellite and restore station communications', 
+                text: 'Activate all 3 Dyson Solar Power Plants orbiting Aurelia Star', 
                 active: true, 
                 complete: false 
             }
@@ -466,13 +466,49 @@ export class StoryManager {
         this.missionObjectives = [
             { 
                 id: '1.4', 
-                text: 'Align Drifting Relay Satellite and restore station communications', 
+                text: 'Activate all 3 Dyson Solar Power Plants orbiting Aurelia Star', 
                 active: false, 
                 complete: true 
             },
             { 
                 id: '1.5', 
-                text: 'Navigate to Jump Gate AX-7 and transit to Solara', 
+                text: 'Fly to Power Relay Gate RX-7 & synchronize sector power grid', 
+                active: true, 
+                complete: false 
+            }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission1_6Objectives() {
+        this.missionObjectives = [
+            { 
+                id: '1.5', 
+                text: 'Fly to Power Relay Gate RX-7 & synchronize sector power grid', 
+                active: false, 
+                complete: true 
+            },
+            { 
+                id: '1.6', 
+                text: 'Dock at The Observatory & scan Aurelia system to unlock Star Map', 
+                active: true, 
+                complete: false 
+            }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission1_7Objectives() {
+        this.missionObjectives = [
+            { 
+                id: '1.6', 
+                text: 'Dock at The Observatory & scan Aurelia system to unlock Star Map', 
+                active: false, 
+                complete: true 
+            },
+            { 
+                id: '1.7', 
+                text: 'Use Star Map [M] to reach Jump Gate AX-7 & warp to Chapter 2', 
                 active: true, 
                 complete: false 
             }
@@ -521,25 +557,37 @@ export class StoryManager {
     
     startChapter1Mission1_2() {
         this.engine.state.mission = '1.2';
-        this.engine.state.mapUnlocked = true;
+        this.engine.state.mapUnlocked = false;
         this.setMission1_2Objectives();
     }
 
     startChapter1Mission1_3() {
         this.engine.state.mission = '1.3';
-        this.engine.state.mapUnlocked = true;
+        this.engine.state.mapUnlocked = false;
         this.setMission1_3Objectives();
     }
 
     startChapter1Mission1_4() {
         this.engine.state.mission = '1.4';
-        this.engine.state.mapUnlocked = true;
+        this.engine.state.mapUnlocked = false;
         this.setMission1_4Objectives();
     }
 
     startChapter1Mission1_5() {
         this.engine.state.mission = '1.5';
-        this.engine.state.mapUnlocked = true;
+        this.engine.state.mapUnlocked = false;
         this.setMission1_5Objectives();
+    }
+
+    startChapter1Mission1_6() {
+        this.engine.state.mission = '1.6';
+        this.engine.state.mapUnlocked = false;
+        this.setMission1_6Objectives();
+    }
+
+    startChapter1Mission1_7() {
+        this.engine.state.mission = '1.7';
+        this.engine.state.mapUnlocked = true;
+        this.setMission1_7Objectives();
     }
 }

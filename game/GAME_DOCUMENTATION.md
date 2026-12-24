@@ -39,6 +39,7 @@ game/
 │   │   └── systems.js                          # SaveSystem (localStorage), ConsequenceTracker (delayed narrative flags)
 │   ├── gameplay/                               # Player ship, combat, science, and jumpchain mechanics
 │   │   ├── ship.js                             # ShipSystems, ShipController (6DOF flight, cockpit, power routing, thrusters)
+│   │   ├── shipRepair2D.js                     # ShipRepair2DMiniGame (2D inside-ship platformer repair & refueling)
 │   │   ├── combat.js                           # CombatSystem (3-wave space combat, blasters, shields)
 │   │   ├── science.js                          # ScanningSystem (3D scan + telemetry), CosmicAtlas, legacy TelescopeSystem
 │   │   └── jumpchain.js                        # JumpchainGate, GateActivation, JumpSequence
@@ -117,8 +118,8 @@ game/
   - `simulation`: no auto-leveling and low `0.998` linear damping.
 - **9 Ship Modules (`GameState.ship.modules`):** `engines`, `reactor`, `scanner`, `navigation`, `jumpCore`, `shields`, `lifeSupport`, `communications`, `laboratory`. Modules go offline when `health <= 10`.
 - **Fuel, Heat & Power:**
-  - Fuel is currently overridden to `100` every frame (`ShipSystems.update` & `ShipController._processInput`).
-  - Heat dissipates at `5/s` base plus `powerRouting.cooling * 2/s`; thrust adds `1.5/s` and boost adds `8/s`.
+  - Real deuterium fuel consumption (`0.35/s` normal thrust, `1.15/s` boost) with an emergency `8%` solar trickle reserve (`1.4/s`) so players never soft-lock.
+  - Heat dissipates at `5/s` base plus `powerRouting.cooling * 2/s`; thrust adds `1.5/s` and boost adds `8/s` (boost locks at `heat >= 85%`, unlocks `< 60%`).
   - Shields regenerate at `powerRouting.shields * 0.5/s`.
 - **Environmental Hazards (`NovaFallGame._updateSpaceFlight`):**
   - **Aurelia Primary Star (`(0,0,0)`):** Core collision radius `450m`; heat/warning zone `< 2400m`; lethal melt zone `< 950m` (`_triggerSolarDeath()` → respawn at checkpoint).
@@ -140,9 +141,9 @@ game/
 | **Frost** | Ice Giant | Orbit `5900`, radius `48` | `neptune_v2.glb` | Cryo slowdown hazard `< 280m` |
 | **Helix Nebula** | Deep Skybox | `(-14000, 6000, -55000)` | `the_helix_nebula_-_eye_of_god.glb` | Background deep-space nebula & lore target |
 | **Aurelia Skyport** | Spaceport | Near Tempest (`+120, +80, +260`) | `port2.glb` | Mission `1.1` hub, FRIDAY AI core transfer |
-| **The Observatory** | Science Station | `(621, 30, -2318)` | `observatory.glb` | Mission `1.2`, deep-space telescope mode (`FOV 2.5–65°`) |
-| **Ranger Outpost** | Abandoned Station | `(3810, 40, -2200)` | `i.s.f_space_station.glb` | Mission `1.3`, ship repair & power routing unlock |
-| **Relay Satellite** | Comm Relay | `(1950, 110, 650)` | `satellite.glb` | Mission `1.4`, remote piloting into `22m` orbital slot |
+| **Ranger Outpost** | Abandoned Station | `(3810, 40, -2200)` | `i.s.f_space_station.glb` | Mission `1.2`, 2D inside-ship repair & refueling + power routing unlock |
+| **Relay Satellite** | Comm Relay | `(1950, 110, 650)` | `satellite.glb` | Mission `1.3`, remote piloting into `22m` orbital slot to restore Observatory signal |
+| **The Observatory** | Science Station | `(621, 30, -2318)` | `observatory.glb` | Mission `1.4`, telescope scan (`FOV 2.5–65°`) to unlock Star Map |
 | **Gate AX-7** | Jumpchain Gate | `(-4915, 20, -3442)` | Procedural Torus + Particles | Mission `1.5`, requires cockpit view + Shields ≥ 3 + Engine ≥ 3 |
 
 ---
@@ -150,12 +151,12 @@ game/
 ### 3.4 Story & Mission Progression
 
 1. **Chapter 0 — *The Wrong Jump* (`src/story/chapter0.js`)**
-   - 3-shot cinematic intro with Commander Vance & Elyraan → Shot 4 flight handoff → Cockpit preflight (`[E]` ignite, `[Space]` arm) → `[Tab]` departure → `space_jump.mp4` + 3D slipstream canvas malfunction → arrival in damaged Aurelia system → Aurelia Control dialogue → transitions to Chapter 1.
+   - 3-shot cinematic intro with Commander Vance & rookie Space Ranger **Eliron** (selected for pre-training in the Solar System) → Shot 4 flight handoff → Cockpit preflight (`[E]` ignite, `[Space]` arm) → `[Tab]` departure → `space_jump.mp4` + 3D slipstream canvas malfunction → arrival in damaged, fuel-depleted, abandoned Aurelia system (evacuated 30 years ago) → **FRIDAY AI** contacts Eliron from Skyport → transitions to Chapter 1.
 2. **Chapter 1 — *First Light* (`src/main.js` & `src/story/narrative.js`)**
-   - **Mission `1.1`:** Fly to **Aurelia Skyport**, dock (`[E]`), and transfer **FRIDAY AI** (`#ai-transfer-modal`), unlocking the Star Map (`[M]`) and minimap.
-   - **Mission `1.2`:** Fly to **The Observatory**, dock (`[E]`), enter Telescope mode (`[U]`), scan target (`[F]`), inspect lore (`[I]`), and undock.
-   - **Mission `1.3`:** Fly to **Abandoned Ranger Outpost**, dock (`[E]`), scavenge & install upgrades (`#ranger-repair-modal`) to restore ship to 100% and unlock Power Routing (`1–4`).
-   - **Mission `1.4`:** Approach **Drifting Relay Satellite**, remote-pilot it into the green `22m` orbital bracket, and energize (`[Y]` / `[E]`) to power **Gate AX-7**.
+   - **Mission `1.1`:** Fly to **Aurelia Skyport**, dock (`[E]`), and integrate **FRIDAY AI** (`#ai-transfer-modal`). Star Map (`[M]`) & minimap stay locked.
+   - **Mission `1.2`:** Fly to **Abandoned Ranger Outpost**, dock (`[E]`), and complete the **2D Inside-Ship Repair Platformer** (`#ship-repair-2d-modal`) — grab Plasma Torch & Patch, weld hull fracture, calibrate manifold (`320–360 kPa`), and refill deuterium fuel to `100%` (unlocks Power Routing `1–4`).
+   - **Mission `1.3`:** Fly to **Drifting Relay Satellite**, remote-pilot it into the green `22m` orbital bracket, and energize (`[Y]` / `[E]`) to restore **Observatory** signals.
+   - **Mission `1.4`:** Fly to **The Observatory**, dock (`[E]`), open Telescope (`[U]`), and scan Aurelia's star/planets (`[F]`) to **unlock the Star Map (`[M]`) & minimap** and activate **Gate AX-7**.
    - **Mission `1.5`:** Fly to **Gate AX-7**, switch to Cockpit view (`[R]`), route **Shields ≥ 3** and **Engine ≥ 3**, and initiate the Jump Sequence → emits `chapter1-complete`.
 3. **Chapter 2 — *The Silent Orbits* & Chapter 4 — *The Choice***
    - `_startChapter2()` transitions state to Chapter 2 (`mission = '2.1'`) and clears Chapter 1 POIs.
@@ -174,6 +175,138 @@ game/
 
 > **Rule for future work:** Every code edit, asset addition/removal, or gameplay tweak must append a dated entry below.
 
+### [2026-12-24] — Cutscene Polish, Sun-Safe Nav Routing, Observatory [S] Scan, Star Map Zoom & Gate AX-7 Jump
+- **Polished Solar Cutscene & Clean Return ([solar_forge_cutscene.mp4](file:///d:/stellar/stellar/game/assets/video/solar_forge_cutscene.mp4), [main.js](file:///d:/stellar/stellar/game/src/main.js)):** Removed front-washing sun tint so the authentic fiery `sun_model.glb` surface glows crisply, added helical animated flare ribbons along the triangle and mega beams, and removed persistent `_dysonBeamsGroup` triangle beams after the cutscene completes.
+- **Observatory `[S]` Scan, Optional `[U]` Telescope & Exact AI Readouts ([main.js](file:///d:/stellar/stellar/game/src/main.js)):** Added `[S]` Full System Scan while docked at The Observatory to immediately unlock the Star Map and advance to **Mission 1.7 (`GATE AX-7`)**; made `[U]` Deep-Space Telescope optional; fixed `[F]`/`[I]` listener conflicts so AI readout speaks and displays the exact targeted planet/nebula (`activeTelescopeTarget`).
+- **Interactive Star Map Zoom & Pan ([main.js](file:///d:/stellar/stellar/game/src/main.js)):** Added mouse-wheel zoom (`0.55x–4.5x`), click-drag pan, clickable destination routing, `[M]` toggle close, and full planet coverage including `RUBICON` and `CRYON`.
+- **Sun-Safe Navigation & Outer-Sector Jump ([space.js](file:///d:/stellar/stellar/game/src/world/space.js), [main.js](file:///d:/stellar/stellar/game/src/main.js)):** Added automatic Sun-avoidance spline detours in `NavGlideRings` (`safeR = 2750`), pushed solar collectors (`4,200 m`) and planets (`5,400–12,400 m`) clear of the Sun, and replaced Gate AX-7's hexagonal tunnel with the opening `space_jump.mp4` warp transit departing Aurelia toward the Chapter 2 Binary Star sector.
+
+### [2026-12-24] — 10s Avengers/Thor Solar Triangle Cutscene, Compact ≤40s System & New Planetary Hazards
+- **10-Second Blender 3D Solar Cutscene ([solar_forge_cutscene.mp4](file:///d:/stellar/stellar/game/assets/video/solar_forge_cutscene.mp4), [index.html](file:///d:/stellar/stellar/game/index.html), [main.js](file:///d:/stellar/stellar/game/src/main.js)):** Rendered a 300-frame 30fps EEVEE 3D cutscene featuring a wide aerial triangle ignition around the Sun, a tight close-up plasma surge at the 3rd Solar Collector, and a tracking mega-plasma blast directly powering Gate RX-7. Completing all 3 Solar Power Plants plays this 10s cutscene, automatically energizes Gate RX-7, leaves persistent glowing 3D triangle + RX-7 conduit beams in space, and advances directly to **Mission 1.6 (The Observatory)** without requiring a separate trip to Gate RX-7.
+- **Compact ≤40s Orbital Scale, New Planets & Meteor Fields ([space.js](file:///d:/stellar/stellar/game/src/world/space.js), [main.js](file:///d:/stellar/stellar/game/src/main.js)):** Reduced orbital radii to `[3400..11400]` and station distances (~`5.8–8.7 km`, ~24–38s boost transit) while keeping planet radii unchanged; added scattered mid-system meteor clusters (`midMeteors` + `asteroidBelt` using the 3 asteroid GLBs); and integrated `mars_future__ringed_red_planet.glb` (**Rubicon**, `1.85g` high-gravity pull `< 320m`) and `neptune.glb` (**Cryon**, `-18/s` cryo reactor cooling + thruster icing `< 300m`) plus **Moridia** magnetosphere shield stabilization (`+3.5/s` `< 240m`).
+
+### [2026-12-24] — Volumetric Wing-Pod Boost Flames & Removal of Thruster Imbalance
+- **Smooth Left/Right Wing-Pod Plasma Flames ([milano_unified.glb](file:///d:/stellar/stellar/game/assets/models/ships/milano_unified.glb), [ship.js](file:///d:/stellar/stellar/game/src/gameplay/ship.js)):** Removed all 6 center engine cones, pixelated `sparkPoints` dots, and `TorusGeometry` rings. Built contoured 3-layer parabolic plasma meshes (`Thruster_WingL_Core`/`Sheath`/`Aura` and `Thruster_WingR_Core`/`Sheath`/`Aura`) seated flush inside the left and right cyan wing-pod vents, driven by a continuous procedural FBM + Fresnel GLSL `ShaderMaterial` (`white -> cyan -> cobalt -> violet`) that activates smoothly **only during `[Shift]` Boost**.
+- **Removed Thruster Imbalance ([ship.js](file:///d:/stellar/stellar/game/src/gameplay/ship.js), [main.js](file:///d:/stellar/stellar/game/src/main.js)):** Removed the asymmetrical steering drift/wobble (`thrusterImbalance = true`) and starboard thruster sputter warning so flight handles evenly right from Mission 1.1.
+
+### [2026-12-24] — Restored Classic Cockpit Model with Expanded Panoramic Windshield (`milano_unified.glb`)
+- **Restored Classic Detailed Cockpit:** Replaced the custom box/MFD `CockpitInterior` inside [milano_unified.glb](file:///d:/stellar/stellar/game/assets/models/ships/milano_unified.glb) with the original detailed Boeing-style cockpit from `control dash board.glb` (preserving all analog dials, radar screens, overhead switches, yokes, and seats untouched).
+- **Widened & Raised Front Window Opening:** Removed the obstructing center windshield post/compass and smoothly lifted the upper brow/overhead console upward while widening the left/right A-pillar framing outward so the front and side space view windows match the expansive Starfield-style panoramic visibility, aligned cleanly at pilot eye (`dashPosOffset = (0, 0.08, 0)`, `dashLookOffset = (0, -0.45, -35)`).
+
+### [2026-12-24] — Milano Orientation Fix, Starfield Panoramic Cockpit, Soft Thrusters & Chapter 0 Polish
+- **Fixed Ship Orientation (`milano_unified.glb`):** Corrected the Blender Z rotation on `yellow ship.glb` from `+π/2` to `-π/2` so the pointed nose faces forward (`-Z` in Three.js) and the wide stern + 6 main bells + 2 wingtip vents face aft (`+Z`).
+- **Starfield-Style Panoramic Cockpit (`milano_unified.glb`, `src/gameplay/ship.js`):** Replaced the heavy airliner cockpit interior with a custom wide-view Starfield-inspired sci-fi canopy (`CockpitInterior` with thin A-pillars, thin overhead frame bar, low-profile console deck, near-clear `CanopyGlassFront`, and 3 live `CanvasTexture` MFDs: `MFD_Left_Screen`, `MFD_Center_Screen`, `MFD_Right_Screen`).
+- **Reduced Thruster Glare (`milano_unified.glb`, `src/gameplay/ship.js`):** Replaced blown-out thruster bloom/light with 8 flush `SoftIonPlume` cones and lowered `thrusterLight` / engine plume opacity for clean visual contrast.
+- **Restored Original Space View (`src/world/space.js`):** Removed the large volumetric `ShaderMaterial` Milky Way skybox dome from `createStarfield()` and restored the crisp original `THREE.Points` starfield so 3D models remain distinct.
+- **Chapter 0 Opening Scene Polish (`src/story/chapter0.js`):** Removed flat procedural floating debris (`createChapter0DebrisField`) around the ship and brightened the opening cosmic nebula atmosphere with a 3-band cyan/violet/amber cosmic dust gradient and balanced fill lighting.
+
+### [2026-12-24] — Unified Ship+Cockpit Blender GLB, Starfield Skybox, 1km Glide Rings & Transit Balance
+- **Merged Ship + Starfield Cockpit + Animated Thrusters (`assets/models/ships/milano_unified.glb`, `src/gameplay/ship.js`, `src/main.js`)**:
+  - Merged `yellow ship.glb`, wide Starfield-proportioned `control dash board.glb`, and `8` keyframed stern thruster flames into `assets/models/ships/milano_unified.glb` inside Blender.
+  - Fixed the post-Skyport missing thruster bug (`finishSkyportAndLaunch`, `undockOutpost`, `completeObservatoryAndLaunch` now call `ship.undock()`, and `ShipController.update()` guarantees `thrusterGroup.visible = true` during exterior flight).
+  - Removed `KeyQ` / `KeyE` ship roll rotation so `[E]` interaction never tilts the ship.
+- **Starfield Skybox, Stationary 1,000m Spider-Man 2 Glide Rings & 45s/1m/1.5m Transit (`src/world/space.js`, `src/main.js`)**:
+  - Added deep-space volumetric GLSL neon Milky Way dome + varied starfield palette (`createStarfield`).
+  - Anchored `NavGlideRings` stationary along route lanes every `1,000 m` (`radius = 38`, `glideBoostTimer = 2.8s` up to `330 m/s`) and tuned station spacing (~`14,000–15,000 m`) for `~45s` Boost+Rings / `~1 min` Boost / `~1.5 min` Cruise legs.
+- **Solar Plant Retry & Simplified Circuit Mini-Game (`src/main.js`, `src/gameplay/solarPlantMiniGames.js`)**:
+  - Removed `oneShot: true` on `solarPlants` & `gateRX7` so accidental `[ESC]` exits allow re-opening with `[E]`.
+  - Simplified Plant Gamma's circuit into a Spider-Man 2-style 3-node directional conduit puzzle (`3x4` grid).
+
+### [2026-12-24] — Blender Dyson Solar Plants, Cockpit Clear-Glass Canopy, Exact Thrusters & Expanded System
+- **Cockpit Glass Windshield & Exact 8-Nozzle Thrusters (`src/gameplay/ship.js`)**:
+  - Removed outlier `Icosphere`/stray marker bounds contamination and converted opaque/city-reflected cockpit windshield glass materials in `control dash board.glb` to crystal-clear transparent canopy glass (`opacity: 0.09`).
+  - Repositioned `ship corridor.glb` (`z += 36`) behind the pilot seats so the front canopy blast wall no longer blocks the view into space; added wide-angle cockpit Boost FOV (`66° → 74°`) and moved `[FRIDAY TELEMETRY ARCHIVE]` above `PWR ROUTING`.
+  - Measured the exact 8 rear engine exhaust bells on `yellow ship.glb` in Blender (`6` round center nozzles + `2` wingtip vents) so normal/boost plasma cones and sparks fire accurately from the hull vents.
+- **2x Enlarged Sun & Expanded Solar System Transit Timing (`src/world/space.js`, `src/gameplay/ship.js`, `src/main.js`)**:
+  - Doubled Aurelia Star core radius (`280 → 560`, radiation warning `< 1,550`, safe respawn `< 1,050 → r=2,200`) and expanded orbits (`5,500 .. 30,000`).
+  - Tuned flight speeds (`cruise: 160 m/s`, `boost: 280 m/s`) against ~23,000–25,000m sector legs for **~1.5 min with Boost / ~2.5 min without Boost**, and ~9,526m (**~1 min**) between adjacent Dyson Solar Power Plants.
+- **Blender Dyson Solar Power Plant Model, 3 Unique 2D Mini-Games & Nidavellir Beam Cutscene (`assets/models/stations/solar_power_plant.glb`, `src/world/world.js`, `src/gameplay/solarPlantMiniGames.js`, `src/main.js`)**:
+  - Modeled and exported `assets/models/stations/solar_power_plant.glb` via Blender Lab MCP (verified via `render_viewport_to_path`).
+  - Added `SolarPowerPlant` instances (`Alpha`, `Beta`, `Gamma`) orbiting Aurelia Star at `r = 5,500` (replacing Vesper plasma orbs), each featuring a distinct 2D calibration mini-game: **Heliostat Mirror Alignment**, **Solar Plasma Resonance Sync**, and **4x4 Superconducting Grid Circuit**.
+  - Activating all 3 plants triggers `_playDysonBeamCutscene()` (Nidavellir-style converging golden-cyan energy beams blasting into `Gate RX-7`) -> `Gate RX-7` sync -> **Observatory** telescope scan -> **Star Map (`[M]`)** -> **Gate AX-7** light & hexagonal warp into Chapter 2.
+
+### [2026-12-24] — Complete Chapter 1 Loop, Cockpit Flight, Thrusters, Solid Collisions & Hex Jump
+- **Thruster Placement, Boost Plumes & Damaged Imbalance (`src/gameplay/ship.js`)**:
+  - Fixed `_setupThrusterNozzles` computing `Box3` in world space after ship placement; now computes local stern bounds so all 5 engine plumes, boost cones, shock diamonds, and sparks attach directly behind `yellow ship.glb`.
+  - Added Chapter 1 `thrusterImbalance` subtle pull & sputtering starboard nozzle glow on arrival, cleared permanently upon completing Ranger Outpost repairs (`Mission 1.2`).
+  - Enabled full flight controls (`W/A/S/D`, `Shift` boost, `Space` brake, Mouse pitch/yaw, `[1-4]` power routing) while inside Cockpit View (`[R]`), and began Chapter 1 inside the Milano Cockpit with one-key toggle to 3rd-person view.
+- **Solid 3D Object Collisions & Clean Solar Hazard (`src/gameplay/ship.js`, `src/world/space.js`, `src/main.js`)**:
+  - Stored `userData.collisionRadius` on asteroids in `space.js` and extended `ship.checkCollision` with surface ejection, velocity bounce, impact sound, camera/damage flash, and throttled `HULL IMPACT` notifications across Aurelia Star, all 5 planets, Skyport, Observatory, Ranger Outpost, Relay Satellite, Gates, and Belt Asteroids.
+  - Replaced duplicate solar proximity checks with a single unified state machine (`< 560` warning once per approach via `FridayVoice.speak`, `< 310` emergency safe-orbit respawn clearing all alerts immediately, `>= 580` alert dismissal).
+- **Full Chapter 1 Narrative & Gameplay Sequence (`src/main.js`, `src/story/narrative.js`)**:
+  - **1.1**: Aurelia Skyport -> Integrate FRIDAY AI.
+  - **1.2**: Abandoned Ranger Outpost -> Box-Free 2D Repair Interior + clear thruster imbalance + fuel/power restore.
+  - **1.3**: Drifted Relay Satellite -> Ship-style remote piloting into glowing 3D orbital bracket (`[E]`).
+  - **1.4**: Planet Vesper -> Harvest 3 Geothermal Plasma Cells orbiting Vesper.
+  - **1.5**: Power Relay `Gate RX-7` -> Inject Vesper Plasma Core (`[E]`) to restore sector grid & power The Observatory.
+  - **1.6**: The Observatory -> Dock & scan with Deep-Space Telescope Array (`[U]` / `[F]`) to unlock Star Map (`[M]`) & reveal Gate AX-7.
+  - **1.7**: Jump Gate `AX-7` -> Navigate via Star Map & launch through a *Guardians*-style rotating hexagonal Jumpchain warp sequence into Chapter 2.
+- **Optimization & Cache Sync (`src/core/engine.js`, `src/world/space.js`, `index.html`)**:
+  - Capped renderer pixelRatio at `1.5`, reduced asteroid belt draw-call count from `350` to `140` + fallback rocks, and synced cache-buster `?v=20261224-3` across all modified ES module imports.
+
+### [2026-12-24] — Ship-Style Relay Satellite Controls & Clear Orbital Target
+- **Ship-Identical Satellite Flight (`src/world/world.js`, `src/main.js`, `src/gameplay/ship.js`)**:
+  - Updated `ShipController._processInput` to return early when `_inputLocked` is active so the Milano ship stops rotating/responding to mouse or roll keys during remote satellite piloting.
+  - Added `camera.userData.cinematic = true` during `satellitePilotingActive` (and reset to `false` on `_endSatellitePiloting()`) so the ship camera no longer fights the satellite chase camera every frame.
+  - Added `CommunicationRelaySatellite.initRemotePiloting()` and `applyShipControls(dt, input)` using Explorer-mode flight: `W/S` forward/back, `A/D` left/right strafe, mouse pitch/yaw steering with auto-level roll, `Space` brake, gentle speed (`maxSpeed: 28`), and **no Boost**.
+- **Unmistakable Orbital Destination & `[E]` Lock-In (`src/world/world.js`, `src/main.js`, `index.html`)**:
+  - Upgraded `_buildOrbitalBracket()` with dual 3D torus rings, a vertical glowing beacon column, and a live cyan-to-green `guideLine` directly from the satellite to `targetSlot`.
+  - Updated HUD Mission Tracker, `navSystem.autoTarget`, and waypoints during `satellitePilotingActive` to target `SATELLITE ORBIT TARGET`, showing `[E]` lock-in prompt inside `slotRadius` (`24.0`) before handing cleanly back to the ship for Mission 1.4 (`The Observatory`).
+  - Bumped entry script cache-buster in `index.html` to `src/main.js?v=20261224-1`.
+
+### [2026-12-23] — Built-In Station Landing Decks & Box-Free Ship Repair Interior (3D GLB Models)
+- **Built-In Station Landing Decks (`src/world/world.js`)**:
+  - Removed the separate floating `createStationLandingPad` hex-pad meshes (`this.landingPad`) from `AureliaSkyport`, `Observatory`, and `RangerOutpostStation`.
+  - Updated `landingPadLocal`, `getLandingPadWorldPos()`, and `getLandingApproachWorldPos()` so the player's ship lands directly onto each station's built-in deck inside its `.glb` model (`Cylinder018_demirzmn_0` / `Cylinder018` glowing deck pads on `i.s.f_space_station.glb` for the Ranger Outpost, and the scaled built-in decks on `port2.glb` and `observatory.glb`).
+- **Box-Free Open Ship Interior & New 3D Models (`src/gameplay/shipRepair2D.js`, `index.html`)**:
+  - Removed all boxy internal room rectangles/walls so the ship repair scene renders only the outer spacecraft silhouette (`hullPolygon` with `_isInsideHull` boundary collision), letting the player walk freely across the entire interior.
+  - Integrated the three uploaded `.glb` models from `assets/models/`:
+    - `assets/models/tv_man_super_realistic_model_by_mr_bruh.glb` as the playable character inside the ship (with procedural walk animation via `ValveBiped` bones).
+    - `assets/models/low_poly_ac_ceiling_vent.glb` placed as ship ceiling/floor AC vents.
+    - `assets/models/simple_industrial_onoff_switch.glb` wired to the Engine Manifold station (`Switch.001` flips on completion).
+  - Updated `#ship-repair-2d-modal` controls hint and bumped entry script cache-buster in `index.html` to `src/main.js?v=20261223-6`.
+
+### [2026-12-23] — Natural Flow Voices, Mayday Arrival, 2D Among Us Repair & Station Landings
+- **Natural-Flow Voices (`assets/audio/voices/`, `src/story/chapter0.js`, `src/main.js`):**
+  - Regenerated smooth conversational `.mp3` clips (`en-US-BrianNeural` for Commander Vance, `en-US-AndrewMultilingualNeural` for Eliron, `en-GB-SoniaNeural` for FRIDAY) removing choppy pauses (`...`, `—`) and repeating `"Eliron"` only once per introduction.
+- **Chapter 0 Arrival Sequence (`src/story/chapter0.js`):**
+  - Replaced immediate AI chatter with dead-comms silence first: Eliron realizes he's lost, broadcasts an emergency Mayday distress signal (with transmission static), and only then does Skyport's FRIDAY AI respond.
+- **2D *Among Us*-Style Ship Interior (`src/gameplay/shipRepair2D.js`, `index.html`):**
+  - Rebuilt as a top-down 2D *Among Us*-style multi-room ship cutaway (`FUEL BAY`, `TOOL ALCOVE`, `ENGINEERING`, `MANIFOLD DECK`) with interactive drag-weld, 3-valve manifold lock, and deuterium fuel pump popups.
+  - Supports automatic loading of custom user artwork if placed at `assets/images/milano_interior_amongus.png` and `assets/sprites/eliron_2d.png`.
+- **Station Scale & Physical Landing Sequence (`src/world/world.js`, `src/main.js`):**
+  - Scaled up Skyport (`340`), Ranger Outpost (`280`), and Observatory (`240`) with visible glowing landing pads.
+  - Added `_landShipAtStation()` so pressing `[E]` smoothly pilots and aligns the Milano onto each station's landing pad before opening docking dialogues.
+- **Solar Hazard & Satellite Controls (`src/main.js`):**
+  - Solar proximity now warns once and pulses a subtle red border flash (`< 1050m`) without repeated spoken spam or solar hull-melting death.
+  - Simplified Relay Satellite remote piloting to match ship flight controls relative to camera (no boost needed) + press `[E]` when inside the orbital bracket (`< 24m`).
+
+### [2026-12-23] — Neural Voice Acting & 2.5D Three.js Ship Interior Repair Upgrade
+- **Natural Neural TTS Voices (`assets/audio/voices/`, `src/core/audio.js`):**
+  - Generated 45 neural `.mp3` voice clips (`manifest.json`) using distinct voices: `en-US-ChristopherNeural` (deep baritone for Commander Vance), `en-US-GuyNeural` (young male for Eliron), and `en-GB-SoniaNeural` (futuristic female AI for FRIDAY).
+  - Updated `FridayVoice` (`src/core/audio.js`) to play the pre-generated `.mp3` clips directly with fallback to `speechSynthesis` (and fixed Eliron's fallback to use `maleVoice` instead of female `voice`).
+- **2.5D 3D Ship Interior & Among Us-Style Tasks (`src/gameplay/shipRepair2D.js`, `index.html`):**
+  - Replaced the flat 2D canvas repair scene with a live 2.5D Three.js interior combining `ship corridor.glb`, `control dash board.glb`, a 3D ladder, 3D deck steps, 3D hull fracture seam, engine core, fuel tank, and an articulated 3D Eliron avatar.
+  - Added interactive Among Us-style task popups (`#repair2d-task-popup`): drag-across 4-node plasma welding, 3-valve manifold pressure lock (`320–360 kPa`), and hold-to-pump deuterium refuel.
+
+### [2026-12-23] — Chapter 0 Story Polish, Real Fuel/Heat, 2D Ship Repair & Chapter 1 Reorder
+- **Chapter 0 Prologue (`src/story/chapter0.js`, `src/core/audio.js`, `src/main.js`):**
+  - Fixed missing `this.engine.dialogueSystem = this.dialogueSystem` (and `this.engine.gameInstance = this`) binding in `NovaFallGame` constructor (`src/main.js`), which was causing `Chapter0Scene` to skip the opening cutscene, cockpit dialogue, and arrival dialogue.
+  - Updated opening cutscene & cockpit pre-flight dialogue for rookie Space Ranger **Eliron** and Commander Vance (briefing on Solar System pre-training before becoming a full Ranger).
+  - Kept Jump Chain activation, `space_jump.mp4`, `_startHyperdriveShip()`, and conduit collapse malfunction untouched.
+  - Fixed arrival `ship.position` desync (`ship.position.set(0, 0, 0)`) and replaced `AURELIA CONTROL` post-arrival dialogue with **FRIDAY AI** explaining that Aurelia was evacuated/abandoned ~30 years ago (zero people), warning of heavy damage/low fuel, and guiding Eliron to Aurelia Skyport.
+  - Added `'ELIRON'` voice profile match in `FridayVoice.speak()` (`src/core/audio.js`).
+- **Real Fuel & Thermal Limits (`src/gameplay/ship.js`, `src/main.js`):**
+  - Removed unlimited `fuel = 100` overrides in `ShipSystems.update()` and `ShipController._processInput()`.
+  - Added fuel consumption on thrust (`0.35/s`) and boost (`1.15/s`) plus an emergency `8%` solar trickle reserve (`1.4/s`) to avoid soft-locks.
+  - Fixed `this.ship.boostLocked` reference in `main.js` so `#heat-alert` warnings display properly.
+- **2D Inside-Ship Repair Platformer (`src/gameplay/shipRepair2D.js`, `index.html`, `src/main.js`):**
+  - Created `ShipRepair2DMiniGame` (`#ship-repair-2d-modal`): side-view 2D platformer inside Eliron's ship with 4 spacecraft-tech steps (collect Plasma Torch & Patch, weld hull seam, calibrate manifold to `320–360 kPa`, refill deuterium fuel to `100%`).
+- **Reordered Chapter 1 & Star Map Lock (`src/main.js`, `src/story/narrative.js`, `src/world/space.js`):**
+  - Reordered Chapter 1 flow to `1.1` Skyport AI integration → `1.2` Ranger Outpost 2D repair & fuel → `1.3` Drifted Relay Satellite alignment → `1.4` Observatory telescope scan (unlocking Star Map `[M]` & minimap) → `1.5` Gate AX-7 jump.
+  - Locked Star Map (`[M]`) and `#hud-minimap` until Observatory system scan completes in Mission `1.4`.
+  - Fixed `NavGlideRings.update` undeclared `now` (`src/world/space.js:2031`) and cleaned up Observatory telescope listeners on undock.
+
 ### [2026-12-23] — Asset Cleanup, Broken Model Path Fixes & Ordered Restructuring
 - **Removed 10 unused `.glb` models (freed 125.18 MB):**
   - Deleted `aurellia_sun.glb`, `binary stars.glb`, `free_-_skybox_space_nebula.glb`, `jwst_james_webb_space_telescope.glb`, `northstar_fighter_ship.glb`, `port.glb`, `space_port _final.glb`, `space_port.glb`, `space_port2.glb`, `spaceship.glb`.
@@ -189,14 +322,12 @@ game/
 
 ---
 
-## 5. Known Issues / Technical Debt (Not Yet Modified)
+## 5. Known Issues / Technical Debt (Remaining)
 
-1. **`src/world/space.js` (`NavGlideRings.update`):** References undeclared `now` when `onRingBoost` callback is supplied (throws `ReferenceError`).
-2. **`src/world/space.js` (`createMoon`):** Requests `assets/models/celestial/moon.glb`, which does not exist on disk.
-3. **`src/story/narrative.js` (`getSkyportEncounter`):** `onEnd` is nested inside `nodes[7]` instead of the conversation root object, so `DialogueSystem.endConversation()` skips it.
-4. **`src/main.js` (`CombatSystem` init):** `new CombatSystem(..., this.ship)` runs before `this.ship = new ShipController(...)`, passing `null`.
-5. **`src/main.js` vs `src/gameplay/science.js` (Telescope):** Two separate telescope systems exist; `science.js`'s `TelescopeSystem` targets removed DOM IDs, and `main.js`'s `_undock()` does not clean up `enableTelescopeMode` window listeners.
-6. **`src/main.js` (`_continueGame`):** Loading a save calls `_startChapter1()`, resetting chapter/mission progress to `1` / `'1.1'`.
-7. **`src/main.js` & `src/story/narrative.js` (Ch. 2 / legacy refs):** `NavigationSystem` Chapter 2 targets `vesper`/`lyra`/`noctis` whereas `AureliaSystem` builds `Vesper`/`Moridia`/`Serendip`/`Tempest`/`Frost`; Missions `1.8`/`1.9` reference non-existent `Characters.lyra`/`rhea`/`claveri`.
-8. **`src/core/audio.js` (`MusicSystem.changeMood`):** `stopMusic()`'s `2000ms` timeout wipes `this.layers` after `startAmbientMusic()` starts new music at `1000ms`.
-9. **`src/story/chapter0.js` (`_triggerArrivalTransition`):** Resets `ship.mesh.position` to `(0,0,0)` without resetting `ship.position`.
+1. **`src/world/space.js` (`createMoon`):** Requests `assets/models/celestial/moon.glb`, which does not exist on disk.
+2. **`src/story/narrative.js` (`getSkyportEncounter`):** `onEnd` is nested inside `nodes[7]` instead of the conversation root object (note: `_dockAtSkyport` in `main.js` uses its own inline conversation).
+3. **`src/main.js` (`CombatSystem` init):** `new CombatSystem(..., this.ship)` runs before `this.ship = new ShipController(...)`, passing `null`.
+4. **`src/gameplay/science.js` (`TelescopeSystem`):** Legacy class binds to removed DOM IDs; `main.js` runs its own `enableTelescopeMode()` cleanly while docked.
+5. **`src/main.js` (`_continueGame`):** Loading a save calls `_startChapter1()`, resetting chapter/mission progress to `1` / `'1.1'`.
+6. **`src/main.js` & `src/story/narrative.js` (Ch. 2 / legacy refs):** `NavigationSystem` Chapter 2 targets `vesper`/`lyra`/`noctis` whereas `AureliaSystem` builds `Vesper`/`Moridia`/`Serendip`/`Tempest`/`Frost`; Missions `1.8`/`1.9` reference non-existent `Characters.lyra`/`rhea`/`claveri`.
+7. **`src/core/audio.js` (`MusicSystem.changeMood`):** `stopMusic()`'s `2000ms` timeout wipes `this.layers` after `startAmbientMusic()` starts new music at `1000ms`.

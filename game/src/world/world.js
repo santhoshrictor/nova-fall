@@ -15,9 +15,10 @@ export class AureliaSkyport {
         this.group = new THREE.Group();
         this.group.position.copy(position);
         this.group.name = 'aurelia-skyport';
-        this.dockingPosition = new THREE.Vector3().copy(position).add(new THREE.Vector3(0, 10, 60));
-        this.approachRadius = 120;
-        this.dockRadius = 30;
+        this.landingPadLocal = new THREE.Vector3(0, 18, 52);
+        this.dockingPosition = new THREE.Vector3().copy(position).add(this.landingPadLocal);
+        this.approachRadius = 320;
+        this.dockRadius = 260;
         this.interactable = true;
 
         this._build();
@@ -30,12 +31,11 @@ export class AureliaSkyport {
         loader.load('assets/models/stations/port2.glb', (gltf) => {
             const portModel = gltf.scene;
             
-            // Adjust scale to match the existing Skyport bounds (roughly 80-100 units across)
             const box = new THREE.Box3().setFromObject(portModel);
             const size = box.getSize(new THREE.Vector3());
             const maxDimension = Math.max(size.x, size.y, size.z);
             
-            const targetSize = 240; // Double the size (was 120) for massive scale
+            const targetSize = 340; // Monumental scale relative to 13.5u ship
             const scaleFactor = targetSize / maxDimension;
             portModel.scale.setScalar(scaleFactor);
             
@@ -57,26 +57,27 @@ export class AureliaSkyport {
             });
             
             this.group.add(portModel);
+
+            // Bind landing position onto the built-in Skyport deck inside the GLB model
+            portModel.updateMatrixWorld(true);
+            const scaledBox = new THREE.Box3().setFromObject(portModel);
+            this.landingPadLocal.set(0, scaledBox.max.y * 0.28 + 3.0, scaledBox.max.z * 0.42);
         }, undefined, (error) => {
             console.error('Error loading port2.glb:', error);
         });
 
         // Radiant Station Halo Lights — clamped to <= 1.5 to prevent bloom flare blowout
-        const mainCyanLight = new THREE.PointLight(0x00f0ff, 1.4, 200);
-        mainCyanLight.position.set(0, 25, 0);
+        const mainCyanLight = new THREE.PointLight(0x00f0ff, 1.4, 240);
+        mainCyanLight.position.set(0, 35, 0);
         this.group.add(mainCyanLight);
 
-        const goldFillLight = new THREE.PointLight(0xffb833, 1.2, 180);
-        goldFillLight.position.set(0, -25, 0);
+        const goldFillLight = new THREE.PointLight(0xffb833, 1.2, 220);
+        goldFillLight.position.set(0, -35, 0);
         this.group.add(goldFillLight);
-
-        const dockLight = new THREE.PointLight(0x00ffaa, 1.5, 100);
-        dockLight.position.set(0, 10, 60);
-        this.group.add(dockLight);
 
         // Approach beacon timer
         this.beaconTime = 0;
-        this.rotationSpeed = 0.03;
+        this.rotationSpeed = 0.018;
     }
 
     update(dt) {
@@ -94,7 +95,13 @@ export class AureliaSkyport {
     }
 
     getPosition() { return this.group.position.clone(); }
-    getDockingPosition() { return this.dockingPosition.clone(); }
+    getLandingPadWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone());
+    }
+    getLandingApproachWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone().add(new THREE.Vector3(0, 26, 48)));
+    }
+    getDockingPosition() { return this.getLandingPadWorldPos(); }
 
     distanceTo(point) { return this.group.position.distanceTo(point); }
     isInApproachRange(point) { return this.distanceTo(point) < this.approachRadius; }
@@ -112,9 +119,9 @@ export class Observatory {
         this.group.name = 'observatory-station';
         this.group.position.copy(position);
         this.interactable = true;
-        // Collision radius reduced to 12.0 to eliminate the invisible wall at 63m
-        this.collisionRadius = 12.0;
-        this.dockingRange = 160.0;
+        this.collisionRadius = 35.0;
+        this.dockingRange = 220.0;
+        this.landingPadLocal = new THREE.Vector3(0, 18, 42);
         this.modelLoaded = false;
 
         this._loadModel();
@@ -132,7 +139,7 @@ export class Observatory {
                 const center = box.getCenter(new THREE.Vector3());
                 const maxDim = Math.max(size.x, size.y, size.z);
 
-                const targetSize = 110.0;
+                const targetSize = 240.0;
                 const scale = targetSize / maxDim;
                 model.scale.setScalar(scale);
                 model.position.copy(center).multiplyScalar(-scale);
@@ -140,8 +147,13 @@ export class Observatory {
                 this.group.add(model);
                 this.modelLoaded = true;
 
-                const beacon = new THREE.PointLight(0x00ff88, 2.5, 250);
-                beacon.position.set(0, 30, 0);
+                // Target built-in upper Observatory deck
+                model.updateMatrixWorld(true);
+                const scaledBox = new THREE.Box3().setFromObject(model);
+                this.landingPadLocal.set(0, scaledBox.max.y * 0.35 + 3.0, scaledBox.max.z * 0.38);
+
+                const beacon = new THREE.PointLight(0x00ff88, 2.5, 300);
+                beacon.position.set(0, 40, 0);
                 this.group.add(beacon);
             },
             undefined,
@@ -152,15 +164,23 @@ export class Observatory {
     }
 
     update(dt) {
-        this.group.rotation.y += dt * 0.02;
+        this.group.rotation.y += dt * 0.015;
     }
 
     getPosition() {
         return this.group.position.clone();
     }
 
+    getLandingPadWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone());
+    }
+
+    getLandingApproachWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone().add(new THREE.Vector3(0, 24, 42)));
+    }
+
     getDockingPosition() {
-        return this.group.position.clone().add(new THREE.Vector3(0, 15, 45));
+        return this.getLandingPadWorldPos();
     }
 }
 
@@ -363,8 +383,9 @@ export class RangerOutpostStation {
         this.group.name = 'ranger-outpost-station';
         this.group.position.copy(position);
         this.interactable = true;
-        this.dockingRange = 140.0;
-        this.collisionRadius = 32.0;
+        this.dockingRange = 240.0;
+        this.collisionRadius = 42.0;
+        this.landingPadLocal = new THREE.Vector3(0, 12, 48);
 
         this._build();
         scene.add(this.group);
@@ -385,8 +406,8 @@ export class RangerOutpostStation {
             const center = box.getCenter(new THREE.Vector3());
             const maxDim = Math.max(size.x, size.y, size.z) || 1;
 
-            // Scale to realistic outpost dimensions (~90-110 units across)
-            const targetDim = 100.0;
+            // Scale up to monumental station dimensions (~280 units across)
+            const targetDim = 280.0;
             const scale = targetDim / maxDim;
             model.scale.setScalar(scale);
 
@@ -408,6 +429,17 @@ export class RangerOutpostStation {
 
             this.modelGroup.add(model);
             this.stationModel = model;
+
+            // Locate the built-in circular landing deck inside i.s.f_space_station.glb (Cylinder018_demirzmn_0 / Cylinder018)
+            model.updateMatrixWorld(true);
+            const builtInDeck = model.getObjectByName('Cylinder018_demirzmn_0') || model.getObjectByName('Cylinder018');
+            if (builtInDeck) {
+                const deckBox = new THREE.Box3().setFromObject(builtInDeck);
+                const deckCenter = deckBox.getCenter(new THREE.Vector3());
+                // Convert from world/model space into this.group local coordinates
+                const localTarget = this.group.worldToLocal(new THREE.Vector3(deckCenter.x, deckBox.max.y + 3.2, deckCenter.z));
+                this.landingPadLocal.copy(localTarget);
+            }
         }, undefined, (err) => {
             console.warn('Could not load assets/models/stations/i.s.f_space_station.glb, fallback to procedural:', err);
             this._buildProceduralFallback();
@@ -469,7 +501,7 @@ export class RangerOutpostStation {
     }
 
     update(dt) {
-        this.group.rotation.y += dt * 0.03;
+        this.group.rotation.y += dt * 0.015;
         this.time += dt;
         if (this.beaconLight) {
             this.beaconLight.intensity = 1.8 + Math.sin(this.time * 4) * 0.7;
@@ -480,8 +512,16 @@ export class RangerOutpostStation {
         return this.group.position.clone();
     }
 
+    getLandingPadWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone());
+    }
+
+    getLandingApproachWorldPos() {
+        return this.group.localToWorld(this.landingPadLocal.clone().add(new THREE.Vector3(0, 26, 48)));
+    }
+
     getDockingPosition() {
-        return this.group.position.clone().add(new THREE.Vector3(0, 15, 45));
+        return this.getLandingPadWorldPos();
     }
 }
 
@@ -495,10 +535,13 @@ export class CommunicationRelaySatellite {
         this.group.position.copy(position);
         this.initialPosition = position.clone();
         
-        // Designated Glowing Orbital Target Bracket (radius: 22 units)
-        this.targetSlot = position.clone().add(new THREE.Vector3(50, 15, -40));
-        this.slotRadius = 22.0;
+        // Designated Glowing Orbital Target Bracket (clear visual orbit slot)
+        this.targetSlot = position.clone().add(new THREE.Vector3(75, 16, -75));
+        this.slotRadius = 24.0;
         this.velocity = new THREE.Vector3();
+        this.quaternion = new THREE.Quaternion();
+        this._tempQ = new THREE.Quaternion();
+        this._tempV = new THREE.Vector3();
         
         this.interactable = true;
         this.aligned = false;
@@ -620,54 +663,177 @@ export class CommunicationRelaySatellite {
     }
 
     _buildOrbitalBracket() {
-        // Glowing Orbital Target Bracket (radius: 25 units)
+        // Multi-angle 3D Orbital Target Bracket + Beacon + Sightline (visible from every angle)
         this.bracketGroup = new THREE.Group();
         this.bracketGroup.name = 'satellite-orbital-target-bracket';
         this.bracketGroup.position.copy(this.targetSlot);
 
-        // 1. Sleek Holographic Docking Crosshair Reticle (No spherical placeholder mesh)
-        const reticleGeo = new THREE.RingGeometry(this.slotRadius * 0.35, this.slotRadius * 0.38, 32);
+        // 1. Primary 3D Equatorial Torus Ring (always visible edge-on too)
+        const mainTorusGeo = new THREE.TorusGeometry(this.slotRadius, 0.75, 12, 56);
         this.bracketMat = new THREE.MeshBasicMaterial({
             color: 0x00d4ff,
             transparent: true,
-            opacity: 0.5,
-            side: THREE.DoubleSide,
+            opacity: 0.78,
             blending: THREE.AdditiveBlending
         });
-        this.bracketSphere = new THREE.Mesh(reticleGeo, this.bracketMat);
+        this.bracketSphere = new THREE.Mesh(mainTorusGeo, this.bracketMat);
         this.bracketSphere.rotation.x = Math.PI / 2;
         this.bracketGroup.add(this.bracketSphere);
 
-        // 2. Equatorial Rotating Target Ring
-        const ringGeo = new THREE.RingGeometry(this.slotRadius - 1.2, this.slotRadius + 1.2, 48);
+        // 2. Vertical Gyro Torus Ring so target depth is unmistakable from behind satellite
+        const gyroTorusGeo = new THREE.TorusGeometry(this.slotRadius * 0.78, 0.55, 10, 48);
         this.bracketRingMat = new THREE.MeshBasicMaterial({
             color: 0x00ffff,
-            side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.65,
+            opacity: 0.72,
             blending: THREE.AdditiveBlending
         });
-        this.bracketRing = new THREE.Mesh(ringGeo, this.bracketRingMat);
-        this.bracketRing.rotation.x = Math.PI / 2;
+        this.bracketRing = new THREE.Mesh(gyroTorusGeo, this.bracketRingMat);
         this.bracketGroup.add(this.bracketRing);
 
-        // 3. Central Alignment Reticle Beacon
-        const centerGeo = new THREE.OctahedronGeometry(3.5, 0);
+        // 3. Tall Vertical Glowing Orbit Beacon Column
+        const pillarGeo = new THREE.CylinderGeometry(1.1, 1.1, 150, 12, 1, true);
+        this.beaconPillarMat = new THREE.MeshBasicMaterial({
+            color: 0x00e5ff,
+            transparent: true,
+            opacity: 0.28,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+        this.beaconPillar = new THREE.Mesh(pillarGeo, this.beaconPillarMat);
+        this.bracketGroup.add(this.beaconPillar);
+
+        // 4. Central Alignment Reticle Core
+        const centerGeo = new THREE.OctahedronGeometry(4.8, 0);
         this.centerBeaconMat = new THREE.MeshBasicMaterial({
             color: 0x00f0ff,
             wireframe: true,
             transparent: true,
-            opacity: 0.8,
+            opacity: 0.9,
             blending: THREE.AdditiveBlending
         });
         this.centerBeacon = new THREE.Mesh(centerGeo, this.centerBeaconMat);
         this.bracketGroup.add(this.centerBeacon);
 
-        // 4. Bracket Light
-        this.bracketLight = new THREE.PointLight(0x00d4ff, 2.0, 90);
+        // 5. Bracket Light
+        this.bracketLight = new THREE.PointLight(0x00d4ff, 2.5, 120);
         this.bracketGroup.add(this.bracketLight);
 
         this.scene.add(this.bracketGroup);
+
+        // 6. Direct glowing guide line from Satellite -> Orbital Target Slot
+        const linePositions = new Float32Array([
+            this.group.position.x, this.group.position.y, this.group.position.z,
+            this.targetSlot.x, this.targetSlot.y, this.targetSlot.z
+        ]);
+        const lineGeo = new THREE.BufferGeometry();
+        lineGeo.setAttribute('position', new THREE.BufferAttribute(linePositions, 3));
+        this.guideLineMat = new THREE.LineBasicMaterial({
+            color: 0x00f0ff,
+            transparent: true,
+            opacity: 0.85,
+            blending: THREE.AdditiveBlending
+        });
+        this.guideLine = new THREE.Line(lineGeo, this.guideLineMat);
+        this.scene.add(this.guideLine);
+    }
+
+    getForward() {
+        return new THREE.Vector3(0, 0, -1).applyQuaternion(this.quaternion).normalize();
+    }
+
+    getRight() {
+        return new THREE.Vector3(1, 0, 0).applyQuaternion(this.quaternion).normalize();
+    }
+
+    getUp() {
+        return new THREE.Vector3(0, 1, 0).applyQuaternion(this.quaternion).normalize();
+    }
+
+    initRemotePiloting() {
+        this.remotePiloting = true;
+        this.velocity.set(0, 0, 0);
+
+        // Face satellite cleanly toward the orbital target slot with level horizon
+        const lookMat = new THREE.Matrix4().lookAt(
+            this.group.position,
+            this.targetSlot,
+            new THREE.Vector3(0, 1, 0)
+        );
+        this.quaternion.setFromRotationMatrix(lookMat).normalize();
+        this.group.quaternion.copy(this.quaternion);
+    }
+
+    applyShipControls(dt, input) {
+        if (this.aligned || !input) return;
+        this.remotePiloting = true;
+
+        // Gentle, easy ship-identical controls (NO Boost)
+        const thrustPower = 30.0;
+        const maxSpeed = 28.0;
+        const brakePower = 48.0;
+        const rotationSpeed = 1.45;
+        const dampening = 0.92;
+
+        // Mouse look steering (same Explorer mode feel as ship)
+        if (input.pointerLocked) {
+            const sensitivity = 0.0018 * rotationSpeed;
+            this._tempQ.setFromAxisAngle(this.getRight(), -input.mouse.dy * sensitivity);
+            this.quaternion.premultiply(this._tempQ);
+            this._tempQ.setFromAxisAngle(this.getUp(), -input.mouse.dx * sensitivity);
+            this.quaternion.premultiply(this._tempQ);
+        }
+
+        // Auto-level roll just like Ship Explorer mode so controls never flip upside-down
+        const worldUp = new THREE.Vector3(0, 1, 0);
+        const satUp = this.getUp();
+        const satFwd = this.getForward();
+        const desiredUp = worldUp.clone().sub(satFwd.clone().multiplyScalar(worldUp.dot(satFwd)));
+        if (desiredUp.lengthSq() > 0.001) {
+            desiredUp.normalize();
+            const rollCorrection = satUp.clone().cross(desiredUp).dot(satFwd);
+            this._tempQ.setFromAxisAngle(satFwd, rollCorrection * dt * 2.5);
+            this.quaternion.premultiply(this._tempQ);
+        }
+        this.quaternion.normalize();
+
+        const forward = this.getForward();
+        const right = this.getRight();
+
+        let thrust = 0;
+        let lateralX = 0;
+
+        if (input.isDown('KeyW') || input.isDown('ArrowUp')) thrust += 1;
+        if (input.isDown('KeyS') || input.isDown('ArrowDown')) thrust -= 0.85;
+        if (input.isDown('KeyA') || input.isDown('ArrowLeft')) lateralX -= 0.85;
+        if (input.isDown('KeyD') || input.isDown('ArrowRight')) lateralX += 0.85;
+
+        const force = thrustPower * dt;
+        this.velocity.addScaledVector(forward, thrust * force);
+        this.velocity.addScaledVector(right, lateralX * force);
+
+        // Space brake (stops smoothly)
+        if (input.isDown('Space')) {
+            const speed = this.velocity.length();
+            if (speed > 0.1) {
+                this._tempV.copy(this.velocity).normalize().multiplyScalar(-brakePower * dt);
+                this.velocity.add(this._tempV);
+                if (this.velocity.dot(this._tempV) > 0) {
+                    this.velocity.set(0, 0, 0);
+                }
+            }
+        }
+
+        // Clamp gentle easy max speed (no boost)
+        if (this.velocity.length() > maxSpeed) {
+            this.velocity.normalize().multiplyScalar(maxSpeed);
+        }
+
+        // Apply position + crisp dampening so satellite doesn't drift wildly
+        this.group.position.addScaledVector(this.velocity, dt);
+        this.velocity.multiplyScalar(Math.pow(dampening, dt * 60.0));
+        this.group.quaternion.copy(this.quaternion);
     }
 
     applyRemotePiloting(dx, dy, dz, dt) {
@@ -700,7 +866,7 @@ export class CommunicationRelaySatellite {
         // Smooth flight banking and pitch tilt
         const targetRoll = -dx * 0.35;
         const targetPitch = dz * 0.35;
-        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetRoll, dt * 6.0);
+        this.group.rotation.z = THREE.MathUtils.lerp(this.group.rotation.z, targetPitch ? targetRoll : 0, dt * 6.0);
         this.group.rotation.x = THREE.MathUtils.lerp(this.group.rotation.x, targetPitch, dt * 6.0);
     }
 
@@ -714,11 +880,18 @@ export class CommunicationRelaySatellite {
         this.beaconLight.color.setHex(0x00ffff);
         this.beaconLight.intensity = 4.0;
 
+        // Hide guide line once locked in
+        if (this.guideLine) {
+            this.scene.remove(this.guideLine);
+            this.guideLine = null;
+        }
+
         // Hide or lock bracket into aligned state
         if (this.bracketMat) {
             this.bracketMat.color.setHex(0x00ff88);
             this.bracketRingMat.color.setHex(0x00ff88);
             this.centerBeaconMat.color.setHex(0x00ff88);
+            if (this.beaconPillarMat) this.beaconPillarMat.color.setHex(0x00ff88);
         }
 
         // Initialize Expansive Spherical Shockwave Animation radiating across the system
@@ -763,7 +936,7 @@ export class CommunicationRelaySatellite {
 
         // Update target bracket visual state
         if (this.bracketGroup) {
-            this.bracketRing.rotation.z += dt * (this.inAlignmentSlot ? 3.0 : 0.8);
+            this.bracketRing.rotation.y += dt * (this.inAlignmentSlot ? 2.8 : 0.9);
             this.centerBeacon.rotation.x += dt * 1.2;
             this.centerBeacon.rotation.y += dt * 1.5;
 
@@ -772,7 +945,11 @@ export class CommunicationRelaySatellite {
                 this.bracketMat.color.setHex(0x00ff66);
                 this.bracketRingMat.color.setHex(0x00ffaa);
                 this.centerBeaconMat.color.setHex(0x00ff88);
-                this.bracketMat.opacity = 0.6 + Math.sin(this.time * 8.0) * 0.25;
+                if (this.beaconPillarMat) {
+                    this.beaconPillarMat.color.setHex(0x00ff66);
+                    this.beaconPillarMat.opacity = 0.45;
+                }
+                this.bracketMat.opacity = 0.75 + Math.sin(this.time * 8.0) * 0.2;
                 this.bracketLight.color.setHex(0x00ff66);
                 this.bracketLight.intensity = 3.5;
             } else {
@@ -780,10 +957,23 @@ export class CommunicationRelaySatellite {
                 this.bracketMat.color.setHex(0x00d4ff);
                 this.bracketRingMat.color.setHex(0x00ffff);
                 this.centerBeaconMat.color.setHex(0x00f0ff);
-                this.bracketMat.opacity = 0.35 + Math.sin(this.time * 3.0) * 0.15;
+                if (this.beaconPillarMat) {
+                    this.beaconPillarMat.color.setHex(0x00e5ff);
+                    this.beaconPillarMat.opacity = 0.28 + Math.sin(this.time * 3.0) * 0.08;
+                }
+                this.bracketMat.opacity = 0.65 + Math.sin(this.time * 3.0) * 0.15;
                 this.bracketLight.color.setHex(0x00d4ff);
-                this.bracketLight.intensity = 2.0;
+                this.bracketLight.intensity = 2.5;
             }
+        }
+
+        // Update live guide beam from satellite to orbit slot
+        if (this.guideLine && this.guideLine.geometry) {
+            const attr = this.guideLine.geometry.attributes.position;
+            attr.setXYZ(0, this.group.position.x, this.group.position.y, this.group.position.z);
+            attr.setXYZ(1, this.targetSlot.x, this.targetSlot.y, this.targetSlot.z);
+            attr.needsUpdate = true;
+            this.guideLineMat.color.setHex(this.inAlignmentSlot ? 0x00ff88 : 0x00f0ff);
         }
 
         if (!this.aligned) {
@@ -846,6 +1036,127 @@ export class CommunicationRelaySatellite {
 
     getSlotPosition() {
         return this.targetSlot.clone();
+    }
+}
+
+// ── DYSON SOLAR COLLECTOR POWER PLANT ──────────────────────
+
+export class SolarPowerPlant {
+    constructor(scene, position, config = {}) {
+        this.scene = scene;
+        this.config = {
+            id: 'alpha',
+            name: 'SOLAR COLLECTOR ALPHA',
+            miniGameType: 'mirrors',
+            ...config
+        };
+        this.group = new THREE.Group();
+        this.group.name = `solar-power-plant-${this.config.id}`;
+        this.group.position.copy(position);
+        this.activated = false;
+        this.interactable = true;
+        this.time = 0;
+
+        this._build();
+        scene.add(this.group);
+    }
+
+    _build() {
+        this.modelGroup = new THREE.Group();
+        this.group.add(this.modelGroup);
+
+        const loader = new GLTFLoader();
+        loader.load('assets/models/stations/solar_power_plant.glb', (gltf) => {
+            const model = gltf.scene;
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const center = box.getCenter(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 96.0 / maxDim; // Double Vesper scale for unmistakable orbital presence
+            model.scale.setScalar(scale);
+            model.position.copy(center).multiplyScalar(-scale);
+
+            model.traverse((child) => {
+                if (child.isMesh && child.material) {
+                    child.material = child.material.clone();
+                    if (child.material.emissiveIntensity !== undefined && child.material.emissiveIntensity > 1) {
+                        child.material.userData.baseEmissive = child.material.emissiveIntensity;
+                        child.material.emissiveIntensity = 0.25; // Dim until activated
+                    }
+                }
+            });
+
+            if (this.fallbackRing) {
+                this.modelGroup.remove(this.fallbackRing);
+                this.fallbackRing = null;
+            }
+            this.modelGroup.add(model);
+            this.plantModel = model;
+        }, undefined, (err) => {
+            console.warn('Could not load solar_power_plant.glb:', err);
+        });
+
+        // Subtle placeholder beacon ring while GLB streams
+        const fbGeo = new THREE.TorusGeometry(26, 2, 10, 32);
+        const fbMat = new THREE.MeshBasicMaterial({ color: 0xffaa00, transparent: true, opacity: 0.65 });
+        this.fallbackRing = new THREE.Mesh(fbGeo, fbMat);
+        this.fallbackRing.rotation.x = Math.PI / 2;
+        this.modelGroup.add(this.fallbackRing);
+
+        // Status Beacon Light
+        this.beaconLight = new THREE.PointLight(0xff8800, 3.2, 260);
+        this.beaconLight.position.set(0, 28, 0);
+        this.group.add(this.beaconLight);
+
+        // Docking approach halo ring
+        const haloGeo = new THREE.RingGeometry(46, 49, 48);
+        this.haloMat = new THREE.MeshBasicMaterial({
+            color: 0xffaa00,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.55,
+            blending: THREE.AdditiveBlending
+        });
+        this.haloRing = new THREE.Mesh(haloGeo, this.haloMat);
+        this.haloRing.rotation.x = Math.PI / 2;
+        this.group.add(this.haloRing);
+    }
+
+    activate() {
+        if (this.activated) return;
+        this.activated = true;
+        this.interactable = false;
+        this.beaconLight.color.setHex(0x00f0ff);
+        this.beaconLight.intensity = 6.0;
+        if (this.haloMat) {
+            this.haloMat.color.setHex(0x00ffaa);
+            this.haloMat.opacity = 0.85;
+        }
+        if (this.plantModel) {
+            this.plantModel.traverse((child) => {
+                if (child.isMesh && child.material && child.material.userData.baseEmissive) {
+                    child.material.emissiveIntensity = child.material.userData.baseEmissive * 1.4;
+                }
+            });
+        }
+    }
+
+    getPosition() {
+        return this.group.position.clone();
+    }
+
+    getEmitterWorldPos() {
+        return this.group.position.clone().add(new THREE.Vector3(0, 24, 0));
+    }
+
+    update(dt) {
+        this.time += dt;
+        this.group.rotation.y += dt * (this.activated ? 0.35 : 0.08);
+        if (this.beaconLight) {
+            this.beaconLight.intensity = this.activated
+                ? 5.0 + Math.sin(this.time * 4.0) * 1.2
+                : 2.0 + Math.sin(this.time * 3.0) * 1.0;
+        }
     }
 }
 

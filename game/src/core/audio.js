@@ -878,10 +878,24 @@ export class MusicSystem {
 // ── FRIDAY AI VOICE SYNTHESIS ──────────────────────────────
 export const FridayVoice = {
     currentUtterance: null,
+    currentAudio: null,
     voice: null,
+    maleVoice: null,
     speaking: false,
+    manifest: null,
+    _manifestLoading: false,
 
     init() {
+        if (!this._manifestLoading && !this.manifest && typeof fetch === 'function') {
+            this._manifestLoading = true;
+            fetch('assets/audio/voices/manifest.json')
+                .then(res => (res.ok ? res.json() : null))
+                .then(data => {
+                    if (data) this.manifest = data;
+                })
+                .catch(() => {});
+        }
+
         if (!('speechSynthesis' in window)) return;
         const updateVoice = () => {
             try {
@@ -912,7 +926,7 @@ export const FridayVoice = {
                     this.voice = voices.find(v => v.lang && v.lang.startsWith('en')) || voices[0];
                 }
 
-                // Male authoritative voice for Commander Vance
+                // Male authoritative voice for Commander Vance & Eliron fallback
                 const malePreferred = [
                     'Google UK English Male',
                     'Microsoft David',
@@ -944,6 +958,13 @@ export const FridayVoice = {
     },
 
     stop() {
+        if (this.currentAudio) {
+            try {
+                this.currentAudio.pause();
+                this.currentAudio.currentTime = 0;
+            } catch (e) {}
+            this.currentAudio = null;
+        }
         if ('speechSynthesis' in window) {
             try {
                 window.speechSynthesis.cancel();
@@ -954,7 +975,7 @@ export const FridayVoice = {
     },
 
     speak(rawText, speakerOrOptions = null, onEnd = null) {
-        if (!('speechSynthesis' in window) || !rawText) return;
+        if (!rawText) return;
         this.stop();
 
         // Support optional callback as second parameter if string not provided
@@ -967,7 +988,7 @@ export const FridayVoice = {
         let clean = rawText
             .replace(/\[.*?\]/g, '')
             .replace(/\(.*?\)/g, '')
-            .replace(/[\*_~#]/g, '')
+            .replace(/[\*_~#`]/g, '')
             .replace(/—/g, ', ')
             .replace(/➔/g, ' to ')
             .replace(/◈/g, '')
@@ -976,29 +997,74 @@ export const FridayVoice = {
 
         if (!clean) return;
 
-        if (!this.voice) {
+        if (!this.voice && !this._manifestLoading) {
             this.init();
         }
 
+        let speaker = '';
+        if (typeof speakerOrOptions === 'string') {
+            speaker = speakerOrOptions.toUpperCase();
+        } else if (speakerOrOptions && speakerOrOptions.speaker) {
+            speaker = speakerOrOptions.speaker.toUpperCase();
+        }
+
+        const role = (speaker.includes('VANCE') || speaker.includes('COMMANDER'))
+            ? 'vance'
+            : (speaker.includes('ELIRON') || speaker.includes('ELYRAAN') || speaker.includes('RANGER'))
+                ? 'eliron'
+                : 'friday';
+
+        const clipPath = this.manifest && (this.manifest[`${role}|${clean}`] || this.manifest[clean]);
+        if (clipPath) {
+            try {
+                const audio = new Audio(clipPath);
+                audio.volume = role === 'friday' ? 0.92 : 1.0;
+                this.currentAudio = audio;
+                this.speaking = true;
+
+                audio.onended = () => {
+                    this.speaking = false;
+                    if (this.currentAudio === audio) this.currentAudio = null;
+                    if (onEnd) onEnd();
+                };
+                audio.onerror = () => {
+                    this.speaking = false;
+                    if (this.currentAudio === audio) this.currentAudio = null;
+                    this._speakSynthesisFallback(clean, speaker, onEnd);
+                };
+
+                const playPromise = audio.play();
+                if (playPromise && typeof playPromise.catch === 'function') {
+                    playPromise.catch(() => {
+                        if (this.currentAudio === audio) this.currentAudio = null;
+                        this._speakSynthesisFallback(clean, speaker, onEnd);
+                    });
+                }
+                return;
+            } catch (e) {
+                this.currentAudio = null;
+            }
+        }
+
+        this._speakSynthesisFallback(clean, speaker, onEnd);
+    },
+
+    _speakSynthesisFallback(clean, speaker, onEnd = null) {
+        if (!('speechSynthesis' in window) || !clean) return;
         try {
             const utter = new SpeechSynthesisUtterance(clean);
-            let speaker = '';
-            if (typeof speakerOrOptions === 'string') {
-                speaker = speakerOrOptions.toUpperCase();
-            } else if (speakerOrOptions && speakerOrOptions.speaker) {
-                speaker = speakerOrOptions.speaker.toUpperCase();
-            }
 
             if (speaker.includes('VANCE') || speaker.includes('COMMANDER')) {
                 // Authoritative, deep military commander cadence
                 if (this.maleVoice) utter.voice = this.maleVoice;
                 else if (this.voice) utter.voice = this.voice;
-                utter.pitch = 0.82;
-                utter.rate = 0.98;
+                utter.pitch = 0.80;
+                utter.rate = 0.96;
                 utter.volume = 1.0;
-            } else if (speaker.includes('ELYRAAN') || speaker.includes('RANGER')) {
-                // Determined, crisp young ranger cadence
-                if (this.voice) utter.voice = this.voice;
+            } else if (speaker.includes('ELIRON') || speaker.includes('ELYRAAN') || speaker.includes('RANGER')) {
+                // Determined, crisp young male ranger cadence (uses maleVoice!)
+                if (this.maleVoice) utter.voice = this.maleVoice;
+                else if (this.voice) utter.voice = this.voice;
                 utter.pitch = 1.04;
                 utter.rate = 1.02;
                 utter.volume = 1.0;

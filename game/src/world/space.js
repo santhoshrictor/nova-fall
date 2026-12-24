@@ -34,7 +34,7 @@ function createNebulaTexture(colorCenter, colorMid, colorEdge) {
 
 // ── STARFIELD SKYBOX & CONSTELLATIONS ──────────────────────
 
-export function createStarfield(count = 5000, radius = 18000) {
+export function createStarfield(count = 5000, radius = 48000) {
     const geo = new THREE.BufferGeometry();
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
@@ -65,7 +65,6 @@ export function createStarfield(count = 5000, radius = 18000) {
         colors[i * 3 + 1] = col.g;
         colors[i * 3 + 2] = col.b;
 
-        // 90% of stars remain steady points, while only 10% randomly glitter with subtle, gentle shifts
         const isTwinkling = Math.random() < 0.10;
         phases[i] = Math.random() * Math.PI * 2.0;
         frequencies[i] = isTwinkling ? (0.8 + Math.random() * 1.6) : 0.0;
@@ -189,11 +188,11 @@ export function createNebula() {
 
     const loader = new GLTFLoader();
 
-    // The Helix Nebula - Eye of God (Focal Feature for Telescope)
+    // The Helix Nebula - Eye of God (Focal Feature for Telescope + companion vista)
     loader.load('assets/models/celestial/the_helix_nebula_-_eye_of_god.glb', (gltf) => {
         const helix = gltf.scene;
         helix.scale.setScalar(14.0);
-        helix.position.set(-14000, 6000, -55000);
+        helix.position.set(-12000, 4200, -28000);
         helix.rotation.set(0.2, 0.4, -0.1);
         helix.traverse((c) => {
             if (c.isMesh) {
@@ -203,6 +202,12 @@ export function createNebula() {
             }
         });
         group.add(helix);
+
+        const twin = helix.clone(true);
+        twin.scale.setScalar(10.5);
+        twin.position.set(16500, 3100, -22000);
+        twin.rotation.set(-0.25, -0.8, 0.3);
+        group.add(twin);
     }, undefined, (err) => {
         console.warn('Could not load helix nebula:', err);
     });
@@ -216,15 +221,15 @@ export function createOrbitalTracks() {
     const group = new THREE.Group();
     group.name = 'concentric-orbital-tracks';
 
-    // 7 Concentric orbital radii: 1200, 1850, 2400, 3400, 4400, 5200, 6000
     const orbits = [
-        { r: 1200, name: 'Orbit 1 — Moridia', color: 0xffaa44 },
-        { r: 1850, name: 'Orbit 2 — Vesper', color: 0x00ffaa },
-        { r: 2400, name: 'Orbit 3 — The Observatory', color: 0x00e5ff },
-        { r: 3400, name: 'Orbit 4 — Tempest & Skyport', color: 0xaa88ff },
-        { r: 4400, name: 'Orbit 5 — Asteroid Belt & Ranger Outpost', color: 0xffbb00 },
-        { r: 5200, name: 'Orbit 6 — Relay Satellite', color: 0x00f0ff },
-        { r: 6000, name: 'Orbit 7 — Jump Gate AX-7', color: 0xffd700 }
+        { r: 4200,  name: 'Orbit 0 — Dyson Solar Collectors', color: 0xffaa00 },
+        { r: 5400,  name: 'Orbit 1 — Vesper (Molten Heat)', color: 0xff6600 },
+        { r: 6600,  name: 'Orbit 2 — Rubicon (High Gravity)', color: 0xff5533 },
+        { r: 7800,  name: 'Orbit 3 — Moridia & Observatory', color: 0x00ffaa },
+        { r: 9000,  name: 'Orbit 4 — Serendip (Xenon Storm)', color: 0x00e5ff },
+        { r: 10200, name: 'Orbit 5 — Tempest & Skyport', color: 0xaa88ff },
+        { r: 11400, name: 'Orbit 6 — Frost & Asteroid Belt', color: 0x5599ff },
+        { r: 12400, name: 'Orbit 7 — Cryon (Deep Freeze)', color: 0x22ccff }
     ];
 
     orbits.forEach(orbit => {
@@ -487,8 +492,8 @@ export function createStar(radius = 220, color = 0xfff0c4) {
         glowSprite.material.opacity = 0.85 + 0.15 * Math.sin(time);
     };
 
-    // High-intensity Sun point light (infinite range to reach planets naturally)
-    const light = new THREE.PointLight(0xffeedd, 4.0, 30000);
+    // High-intensity Sun point light (extended range across expanded Aurelia system)
+    const light = new THREE.PointLight(0xffeedd, 4.5, 65000);
     group.add(light);
 
     // Directional sunlight for clean, crisp shadows and metallic reflections
@@ -790,6 +795,62 @@ export class CelestialBody {
             return;
         }
 
+        // VISUAL MODEL FOR RUBICON: Ringed Red High-Gravity Terrestrial (mars_future__ringed_red_planet.glb)
+        if (cfg.name === 'Rubicon') {
+            this.surface = new THREE.Group();
+            this.surface.name = 'rubicon-surface';
+            this.group.add(this.surface);
+
+            const loader = new GLTFLoader();
+            loader.load('assets/models/celestial/mars_future__ringed_red_planet.glb', (gltf) => {
+                const planetModel = gltf.scene;
+                const box = new THREE.Box3().setFromObject(planetModel);
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z) || 1;
+                const targetSpan = (cfg.radius || 52) * 3.2; // keeps globe size ~52r while rings frame cleanly
+                const scaleFactor = targetSpan / maxDim;
+                planetModel.scale.setScalar(scaleFactor);
+                const center = box.getCenter(new THREE.Vector3());
+                planetModel.position.sub(center.multiplyScalar(scaleFactor));
+                this.surface.add(planetModel);
+            }, undefined, () => {
+                const geo = new THREE.SphereGeometry(cfg.radius || 52, 32, 32);
+                const mat = new THREE.MeshStandardMaterial({ color: 0xc84b31, emissive: 0x220804, roughness: 0.65 });
+                this.surface.add(new THREE.Mesh(geo, mat));
+            });
+
+            this._updateOrbitPosition();
+            return;
+        }
+
+        // VISUAL MODEL FOR CRYON: Outer Ice Giant (neptune.glb)
+        if (cfg.name === 'Cryon') {
+            this.surface = new THREE.Group();
+            this.surface.name = 'cryon-surface';
+            this.group.add(this.surface);
+
+            const loader = new GLTFLoader();
+            loader.load('assets/models/celestial/neptune.glb', (gltf) => {
+                const planetModel = gltf.scene;
+                const box = new THREE.Box3().setFromObject(planetModel);
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z) || 1;
+                const targetDiameter = (cfg.radius || 68) * 2.0;
+                const scaleFactor = targetDiameter / maxDim;
+                planetModel.scale.setScalar(scaleFactor);
+                const center = box.getCenter(new THREE.Vector3());
+                planetModel.position.sub(center.multiplyScalar(scaleFactor));
+                this.surface.add(planetModel);
+            }, undefined, () => {
+                const geo = new THREE.SphereGeometry(cfg.radius || 68, 32, 32);
+                const mat = new THREE.MeshStandardMaterial({ color: 0x1b74e4, emissive: 0x041838, roughness: 0.45 });
+                this.surface.add(new THREE.Mesh(geo, mat));
+            });
+
+            this._updateOrbitPosition();
+            return;
+        }
+
         // VISUAL MODEL FOR FROST: Neptune-class ice giant GLB
         if (cfg.name === 'Frost') {
             this.surface = new THREE.Group();
@@ -965,12 +1026,14 @@ export function createAsteroidBelt(innerRadius = 2400, outerRadius = 2700, count
         const angle = Math.random() * Math.PI * 2;
         const r = MU.randomRange(innerRadius, outerRadius);
         mesh.position.set(Math.cos(angle) * r, (Math.random() - 0.5) * 50, Math.sin(angle) * r);
-        mesh.scale.setScalar(MU.randomRange(1.0, 3.5));
+        const astScale = MU.randomRange(1.0, 3.5);
+        mesh.scale.setScalar(astScale);
         mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
         
         const comp = mineralTemplates[i % mineralTemplates.length];
         mesh.userData = {
             isAsteroid: true,
+            collisionRadius: astScale * 2.0,
             name: `Asteroid A-${100 + i}`,
             type: 'Belt Chondrite',
             scanData: {
@@ -1031,13 +1094,15 @@ export function createAsteroidBelt(innerRadius = 2400, outerRadius = 2700, count
                         Math.random() * Math.PI * 2
                     );
 
-                    const s = (template.userData.normScale || 1) * MU.randomRange(0.5, 3.2);
+                    const multScale = MU.randomRange(0.7, 3.2);
+                    const s = (template.userData.normScale || 1) * multScale;
                     clone.scale.setScalar(s);
 
                     const comp = mineralTemplates[i % mineralTemplates.length];
                     const astId = `AST-${1000 + i}`;
                     clone.userData = {
                         isAsteroid: true,
+                        collisionRadius: multScale * 3.0,
                         name: `Asteroid ${astId}`,
                         type: 'Mineral Asteroid',
                         scanData: {
@@ -1152,8 +1217,8 @@ export class AureliaSystem {
         this.scene.add(this.nebula);
         this.objects.push(this.nebula);
 
-        // Aurelia Star (G-type) — Barycenter of the concentric system
-        this.star = createStar(280, 0xffe4a0);
+        // Aurelia Star (G-type) — Enlarged 2x Barycenter of the expanded system
+        this.star = createStar(560, 0xffe4a0);
         this.star.position.set(0, 0, 0);
         this.scene.add(this.star);
         this.objects.push(this.star);
@@ -1165,68 +1230,96 @@ export class AureliaSystem {
         this.scene.add(this.orbitalTracks);
         this.objects.push(this.orbitalTracks);
 
-        // ── TEMPERATURE-BASED SOLAR PROGRESSION ────────────────
-        // Orbit 1 (Radius 1,200): VESPER — Scorched molten lava world closest to the sun
+        // ── COMPACT ≤40s-HOP SOLAR SYSTEM PROGRESSION (SAFE CLEARANCE AROUND SUN) ──
+        // Orbit 1 (Radius 5,400): VESPER — Scorched molten lava world closest to the sun
         this.vesper = new CelestialBody({
             name: 'Vesper',
             type: 'rocky',
-            radius: 21,
-            orbitRadius: 1200,
-            orbitSpeed: 0.0009,
-            orbitPhase: 1.2,
+            radius: 42,
+            orbitRadius: 5400,
+            orbitSpeed: 0.0005,
+            orbitPhase: 1.15,
             color: 0xff4400,
             emissive: 0x220500,
             hasAtmosphere: true,
             atmosphereColor: 0xff6600,
             scanData: {
-                type: 'MOLTEN LAVA WORLD',
+                type: 'MOLTEN LAVA WORLD (EXTREME HEAT)',
                 mass: '0.92 Earth masses (5.49 × 10^24 kg)',
                 surfaceGravity: '9.1 m/s² (0.93 g)',
                 surfaceTemp: '890 K (617°C)',
                 atmosphere: '96.5% SO₂, 3.5% CO₂ — Runaway Greenhouse',
                 orbitalPeriod: '88 Standard Days',
-                sciFiVector: '[SEC-01 // 1156 // 258]',
-                note: 'Tectonic hyperactivity. Permanent magma ocean surface. Proximity to Aurelia star drives catastrophic volcanic cycling.',
+                sciFiVector: '[SEC-01 // 5400]',
+                note: 'Thermal hazard zone: Superheated radiation spikes ship reactor heat & drains shields inside 180m.',
                 scienceType: 'established'
             }
         });
         this.scene.add(this.vesper.getMesh());
         this.bodies.push(this.vesper);
 
-        // Orbit 2 (Radius 2,200): MORIDIA — Terrestrial kepler-class habitable world
+        // Orbit 2 (Radius 6,600): RUBICON — Ringed Red Super-Mars (High-Gravity Well)
+        this.rubicon = new CelestialBody({
+            name: 'Rubicon',
+            type: 'rocky',
+            radius: 52,
+            orbitRadius: 6600,
+            orbitSpeed: 0.00038,
+            orbitPhase: 4.5,
+            y: 60,
+            color: 0xd94e34,
+            emissive: 0x240a04,
+            hasAtmosphere: true,
+            atmosphereColor: 0xff7744,
+            scanData: {
+                type: 'RINGED HIGH-GRAVITY TERRESTRIAL',
+                mass: '2.48 Earth masses (1.48 × 10^25 kg)',
+                surfaceGravity: '18.1 m/s² (1.85 g)',
+                surfaceTemp: '245 K (-28°C)',
+                atmosphere: 'Thin Iron-Oxide Aerosol, 88% CO₂, 12% Ar',
+                orbitalPeriod: '198 Standard Days',
+                sciFiVector: '[SEC-02 // 6600]',
+                note: 'High-density core exerts strong 1.85g gravitational well inside 320m — ideal for gravity-assist slingshots, requires [SHIFT] thrust to escape.',
+                scienceType: 'established'
+            }
+        });
+        this.scene.add(this.rubicon.getMesh());
+        this.bodies.push(this.rubicon);
+
+        // Orbit 3 (Radius 7,800): MORIDIA — Terrestrial kepler-class habitable world (Shield Recharge Magnetosphere)
         this.moridia = new CelestialBody({
             name: 'Moridia',
             type: 'rocky',
-            radius: 26,
-            orbitRadius: 2200,
-            orbitSpeed: 0.0006,
-            orbitPhase: 3.4,
+            radius: 44,
+            orbitRadius: 7800,
+            orbitSpeed: 0.00032,
+            orbitPhase: 2.35,
             color: 0x338855,
             emissive: 0x001108,
             hasAtmosphere: true,
             atmosphereColor: 0x44aaff,
             scanData: {
-                type: 'TERRESTRIAL SILICATE',
+                type: 'TERRESTRIAL HABITABLE (MAGNETOSPHERE)',
                 mass: '1.12 Earth masses (6.69 × 10^24 kg)',
                 surfaceGravity: '9.8 m/s² (1.00 g)',
                 surfaceTemp: '310 K (37°C)',
                 atmosphere: '74% N₂, 22% O₂, 3% CO₂, 1% Ar',
                 orbitalPeriod: '365 Standard Days',
-                sciFiVector: '[SEC-02 // -1879 // -1158]',
-                note: 'Blue-green world. Diverse biosphere detected. Oceanic coverage 68%. Prime colonization candidate.',
+                sciFiVector: '[SEC-03 // 7800]',
+                note: 'Temperate biosphere & clean geomagnetic dipole deflect solar wind, helping recharge ship shields inside 240m.',
                 scienceType: 'established'
             }
         });
         this.scene.add(this.moridia.getMesh());
         this.bodies.push(this.moridia);
 
-        // Orbit 3 (Radius 3,200): SERENDIP — Exotic alien terrestrial
+        // Orbit 4 (Radius 9,000): SERENDIP — Exotic alien terrestrial
         this.serendip = new CelestialBody({
             name: 'Serendip',
             type: 'rocky',
-            radius: 30,
-            orbitRadius: 3200,
-            orbitSpeed: 0.0004,
+            radius: 48,
+            orbitRadius: 9000,
+            orbitSpeed: 0.00025,
             orbitPhase: 0.5,
             color: 0x2266aa,
             emissive: 0x001122,
@@ -1239,7 +1332,7 @@ export class AureliaSystem {
                 surfaceTemp: '265 K (-8°C)',
                 atmosphere: '68% N₂, 18% O₂, 12% Ar, 2% Xe',
                 orbitalPeriod: '612 Standard Days',
-                sciFiVector: '[SEC-03 // 3176 // 177]',
+                sciFiVector: '[SEC-04 // 9000]',
                 note: 'Crystalline atmospheric haze. Unusual magnetic pole reversal cycle. Potential xenobiological activity.',
                 scienceType: 'established'
             }
@@ -1247,15 +1340,15 @@ export class AureliaSystem {
         this.scene.add(this.serendip.getMesh());
         this.bodies.push(this.serendip);
 
-        // Orbit 4 (Dedicated Outer Orbit ~4,900 units): TEMPEST — Ringed gas giant with alien planet GLB
+        // Orbit 5 (Radius 10,200): TEMPEST — Ringed gas giant with alien planet GLB
         this.tempest = new CelestialBody({
             name: 'Tempest',
             type: 'gas',
-            radius: 80,
-            orbitRadius: 4968, // ~4,900 units dedicated orbit
-            orbitSpeed: 0.0001,
-            orbitPhase: Math.atan2(-3200, -3800), // initial pos: x = -3800, z = -3200
-            y: 80,
+            radius: 130,
+            orbitRadius: 10200,
+            orbitSpeed: 0.00005,
+            orbitPhase: Math.atan2(-6100, -8100),
+            y: 120,
             color: 0x8866aa,
             atmosphereColor: 0xaa88cc,
             hasAtmosphere: true,
@@ -1268,22 +1361,22 @@ export class AureliaSystem {
                 surfaceTemp: '134 K (-139°C) | Core: 8,200°C',
                 atmosphere: '86.2% H₂, 13.4% He, 0.4% CH₄',
                 orbitalPeriod: '8.4 Earth Years',
-                sciFiVector: '[SEC-04 // -3800 // 80 // -3200]',
-                note: 'Violent cyclonic storm bands. Dense multi-band ring system with shepherd moons. Dedicated outer orbit (~4,900 units) completely clear of Aurelia Skyport.',
+                sciFiVector: '[SEC-05 // 10200]',
+                note: 'Violent cyclonic storm bands. Dense multi-band ring system with shepherd moons. Outer orbit home to Aurelia Skyport.',
                 scienceType: 'established'
             }
         });
         this.scene.add(this.tempest.getMesh());
         this.bodies.push(this.tempest);
 
-        // Orbit 5 (Radius 5,900): FROST — Deep cold ice giant (Neptune-class)
+        // Orbit 6 (Radius 11,400): FROST — Deep cold ice giant (Neptune-class)
         this.frost = new CelestialBody({
             name: 'Frost',
             type: 'ice',
-            radius: 48,
-            orbitRadius: 5900,
-            orbitSpeed: 0.00012,
-            orbitPhase: 2.1,
+            radius: 75,
+            orbitRadius: 11400,
+            orbitSpeed: 0.00008,
+            orbitPhase: 1.95,
             color: 0x2244cc,
             emissive: 0x000818,
             hasAtmosphere: true,
@@ -1295,33 +1388,55 @@ export class AureliaSystem {
                 surfaceTemp: '72 K (-201°C)',
                 atmosphere: '80% H₂, 19% He, 1% CH₄ (trace methane gives blue hue)',
                 orbitalPeriod: '164 Earth Years',
-                sciFiVector: '[SEC-05 // 5770 // 1224]',
-                note: 'Extreme deep-field ice giant. Supersonic winds 2,100 km/h. Diamond rain at mantle depth. System fringe sentinel.',
+                sciFiVector: '[SEC-06 // 11400]',
+                note: 'Cryogenic ice giant: supersonic winds glaze ship thrusters (-60% speed) inside 280m.',
                 scienceType: 'established'
             }
         });
         this.scene.add(this.frost.getMesh());
         this.bodies.push(this.frost);
 
-        // Asteroid Belt (between Orbit 4 and Orbit 5: 4,700–5,200)
-        this.asteroidBelt = createAsteroidBelt(4700, 5200, 350);
+        // Orbit 7 (Radius 12,400): CRYON — Outer Ice World (Cryo-Cooling Methane Giant, neptune.glb)
+        this.cryon = new CelestialBody({
+            name: 'Cryon',
+            type: 'ice',
+            radius: 68,
+            orbitRadius: 12400,
+            orbitSpeed: 0.00006,
+            orbitPhase: -0.75,
+            y: -40,
+            color: 0x1b74e4,
+            emissive: 0x041838,
+            hasAtmosphere: true,
+            atmosphereColor: 0x22ddff,
+            scanData: {
+                type: 'SUPER-COLD METHANE ICE GIANT',
+                mass: '14.6 Earth masses (8.72 × 10^25 kg)',
+                surfaceGravity: '10.9 m/s² (1.11 g)',
+                surfaceTemp: '58 K (-215°C)',
+                atmosphere: '77% H₂, 20% He, 3% Frozen CH₄ Ice Crystals',
+                orbitalPeriod: '215 Earth Years',
+                sciFiVector: '[SEC-07 // 12400]',
+                note: 'Sub-zero methane exosphere vents reactor overheat (-18 heat/s) inside 300m while glazing lateral thrusters.',
+                scienceType: 'established'
+            }
+        });
+        this.scene.add(this.cryon.getMesh());
+        this.bodies.push(this.cryon);
+
+        // Dense Main Asteroid & Meteor Belt (9,400–11,800) + Mid-System Meteor Clusters (5,600–9,000)
+        this.asteroidBelt = createAsteroidBelt(9400, 11800, 200);
         this.scene.add(this.asteroidBelt);
         this.objects.push(this.asteroidBelt);
+
+        this.midMeteors = createAsteroidBelt(5600, 9000, 120);
+        this.scene.add(this.midMeteors);
+        this.objects.push(this.midMeteors);
 
         // Space dust (immersive field, follows camera)
         this.spaceDust = createSpaceDust(2000, 600);
         this.scene.add(this.spaceDust.mesh);
         this.objects.push(this.spaceDust.mesh);
-
-        // Ensure satellite coordinates (1950, 110, 650) are 100% clear of any stray celestial objects
-        const satCoord = new THREE.Vector3(1950, 110, 650);
-        this.bodies = this.bodies.filter(b => {
-            if (b && b.getPosition && b.getPosition().distanceTo(satCoord) < 700) {
-                if (b.getMesh()) this.scene.remove(b.getMesh());
-                return false;
-            }
-            return true;
-        });
     }
 
     update(dt, cameraPosition) {
@@ -1329,6 +1444,10 @@ export class AureliaSystem {
         if (this.starfield && this.starfield.material && this.starfield.material.uniforms && this.starfield.material.uniforms.uTime) {
             this.starfield.material.uniforms.uTime.value += dt;
         }
+
+        // Gently orbit & drift meteor/asteroid belts so space feels alive
+        if (this.asteroidBelt) this.asteroidBelt.rotation.y += dt * 0.0022;
+        if (this.midMeteors) this.midMeteors.rotation.y -= dt * 0.0035;
 
         // Update planets
         for (const body of this.bodies) {
@@ -1914,7 +2033,7 @@ export class GlideRing {
 }
 
 export class NavGlideRings {
-    constructor(scene, count = 16) {
+    constructor(scene, count = 20) {
         this.scene = scene;
         this.count = count;
         this.rings = [];
@@ -1924,47 +2043,68 @@ export class NavGlideRings {
         this.waveTimer = 0;
         this.lastBoostTime = 0;
 
-        // Instantiate rings
+        // Larger, sleek simple Spider-Man 2 speed-boost glide rings (radius 38)
         for (let i = 0; i < this.count; i++) {
-            const ring = new GlideRing(8.2, this.currentColorHex);
+            const ring = new GlideRing(38.0, this.currentColorHex);
             this.rings.push(ring);
             this.group.add(ring.group);
         }
 
-        // NOTE: Volumetric tube/stream mesh intentionally removed.
-        // Only clean holographic rings remain — no frustum/cone tunnel blocking the view.
         this.streamMesh = null;
-
         this.scene.add(this.group);
 
-        // Reusable vectors for zero garbage-collection overhead
-        this._p0 = new THREE.Vector3();
-        this._p1 = new THREE.Vector3();
-        this._p2 = new THREE.Vector3();
-        this._p3 = new THREE.Vector3();
-        this._forward = new THREE.Vector3();
+        // Anchored stationary route points so rings stay fixed in space every 1,000m until target changes
+        this._anchorStart = null;
+        this._anchorTarget = null;
+        this._routeCurve = null;
+        this._routeTotalLen = 0;
         this._point = new THREE.Vector3();
         this._nextPoint = new THREE.Vector3();
-        this._lastCurveUpdate = 0;
     }
 
     setVisible(visible) {
         this.group.visible = visible;
     }
 
-    update(dt, ship, shipPos, targetPos, targetColorHex, audioManager, onRingBoost) {
-        if (!ship || !targetPos) {
-            this.setVisible(false);
-            return;
+    _rebuildRoute(startPos, targetPos) {
+        this._anchorStart = startPos.clone();
+        this._anchorTarget = targetPos.clone();
+
+        // Check closest point along chord startPos -> targetPos relative to Sun (0,0,0).
+        // If straight path cuts near the Sun (< 2,500m), bend intermediate waypoints safely around the Sun!
+        const dir = targetPos.clone().sub(startPos);
+        const segLenSq = dir.lengthSq();
+        let p1 = startPos.clone().lerp(targetPos, 0.33);
+        let p2 = startPos.clone().lerp(targetPos, 0.66);
+
+        if (segLenSq > 10) {
+            const tClosest = THREE.MathUtils.clamp(-startPos.dot(dir) / segLenSq, 0.08, 0.92);
+            const closest = startPos.clone().addScaledVector(dir, tClosest);
+            if (closest.length() < 2550) {
+                const outward = closest.length() > 5
+                    ? closest.clone().normalize()
+                    : new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+                if (outward.y < 0.05 && outward.y > -0.05) outward.y = 0;
+                outward.normalize();
+                const safeMid1 = outward.clone().multiplyScalar(2750).addScaledVector(dir, -0.15 * Math.sqrt(segLenSq) * 0.25);
+                const safeMid2 = outward.clone().multiplyScalar(2750).addScaledVector(dir,  0.15 * Math.sqrt(segLenSq) * 0.25);
+                p1.copy(safeMid1);
+                p2.copy(safeMid2);
+            }
         }
 
-        if (ship.docked) {
+        this._routeCurve = new THREE.CatmullRomCurve3([this._anchorStart, p1, p2, this._anchorTarget]);
+        this._routeTotalLen = this._routeCurve.getLength();
+    }
+
+    update(dt, ship, shipPos, targetPos, targetColorHex, audioManager, onRingBoost) {
+        if (!ship || !targetPos || ship.docked) {
             this.setVisible(false);
             return;
         }
 
         const distToTarget = shipPos.distanceTo(targetPos);
-        if (distToTarget < 35) {
+        if (distToTarget < 120) {
             this.setVisible(false);
             return;
         }
@@ -1972,74 +2112,59 @@ export class NavGlideRings {
         this.setVisible(true);
         this.waveTimer += dt * 3.8;
 
-        // Build a fixed curved path to destination (doesn't swing with camera)
-        this._p0.copy(shipPos);
-        this._p1.copy(shipPos).lerp(targetPos, 0.33);
-        this._p1.y += Math.min(150, distToTarget * 0.1); // Fixed vertical curve
-        this._p2.copy(shipPos).lerp(targetPos, 0.66);
-        this._p2.y += Math.min(150, distToTarget * 0.1); // Fixed vertical curve
-        this._p3.copy(targetPos);
+        // Rebuild anchored path only when target changed or route isn't initialized yet
+        const targetMoved = !this._anchorTarget || this._anchorTarget.distanceTo(targetPos) > 150;
+        if (!this._routeCurve || targetMoved) {
+            this._rebuildRoute(shipPos, targetPos);
+        }
 
-        const curve = new THREE.CatmullRomCurve3([this._p0, this._p1, this._p2, this._p3]);
-
-        // Stream tube removed — rings only, no volumetric cone tunnel.
-
-        // 3. Position and orient each gliding ring along the wind tunnel corridor
-        const startOffset = 150;
-        const spacing = 300;
+        // Fixed 1,000m spacing along the anchored flight lane!
+        const startOffset = 750;
+        const spacing = 1000;
+        const totalLen = Math.max(1, this._routeTotalLen);
 
         for (let i = 0; i < this.count; i++) {
             const ring = this.rings[i];
             const distOnCurve = startOffset + i * spacing;
-            
-            if (distOnCurve >= distToTarget) {
+
+            if (distOnCurve >= totalLen - 250) {
                 ring.group.visible = false;
                 continue;
-            } else {
-                ring.group.visible = true;
             }
+            ring.group.visible = true;
 
-            const t = distOnCurve / distToTarget;
-
-            curve.getPointAt(t, this._point);
+            const t = THREE.MathUtils.clamp(distOnCurve / totalLen, 0.01, 0.99);
+            this._routeCurve.getPointAt(t, this._point);
             const nextT = Math.min(1.0, t + 0.01);
-            curve.getPointAt(nextT, this._nextPoint);
+            this._routeCurve.getPointAt(nextT, this._nextPoint);
 
             ring.group.position.copy(this._point);
             ring.group.lookAt(this._nextPoint);
-
-            // Ring color
             ring.setColor(targetColorHex);
 
-            // Fly-Through Detection (Spider-Man 2 Glide Ring mechanic!)
+            // Fly-through Spider-Man 2 Speed Boost Detection (generous 46m ring aperture!)
             const ringDistToShip = shipPos.distanceTo(this._point);
-            if (ringDistToShip < 19.0 && ring.cooldownTimer <= 0) {
+            if (ringDistToShip < 46.0 && ring.cooldownTimer <= 0) {
                 ring.triggerPass();
 
-                // Play futuristic slipstream boost sound
                 if (audioManager && audioManager.initialized) {
                     audioManager.playGlideRingBoost();
                 }
 
-                // Apply slipstream boost impulse to ship
-                const boostVector = ship.getForward().clone().multiplyScalar(18.0);
-                ship.velocity.add(boostVector);
+                // Trigger smooth 2.8s slipstream speed burst (up to 330 m/s -> ~45s route!)
+                ship.glideBoostTimer = 2.8;
+                const surgeDir = ship.getForward().clone();
+                ship.velocity.addScaledVector(surgeDir, 95.0);
 
-                if (onRingBoost && now - this.lastBoostTime > 1000) {
+                const now = performance.now();
+                if (onRingBoost && now - this.lastBoostTime > 900) {
                     this.lastBoostTime = now;
                     onRingBoost();
                 }
             }
 
-            // Traveling energy wave down the tunnel
             const wave = Math.sin(this.waveTimer - i * 0.55);
-
-            // Distance fade factor
-            let alpha = 1.0;
-            if (t > 0.88) {
-                alpha = Math.max(0.1, (1.0 - t) / 0.12);
-            }
-
+            const alpha = t > 0.90 ? Math.max(0.15, (1.0 - t) / 0.10) : 1.0;
             ring.update(dt, wave, alpha);
         }
     }

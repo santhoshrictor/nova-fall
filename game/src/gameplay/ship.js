@@ -53,8 +53,10 @@ export class ShipSystems {
     }
 
     update(dt) {
-        // Fuel is temporarily unlimited
-        this.state.ship.fuel = 100;
+        // Emergency solar trickle if nearly empty so player can limp to repair bays without soft-locking
+        if (this.state.ship.fuel < 8) {
+            this.state.ship.fuel = MU.clamp(this.state.ship.fuel + dt * 1.4, 0, 8);
+        }
 
         // Heat dissipation — base 5/sec, improved by cooling routing
         this.state.ship.heat = MU.clamp(this.state.ship.heat - dt * 5, 0, 100);
@@ -277,16 +279,17 @@ export class ShipController {
         this.quaternion = new THREE.Quaternion();
         this.angularVelocity = new THREE.Vector3(0, 0, 0);
 
-        // Control settings calibrated for rapid system transit (cruise: 240 m/s, boost: 850 m/s)
-        this.thrustPower = 65;
-        this.boostMultiplier = 3.54;
-        this.brakePower = 40;
+        // Control settings calibrated for 1.5m cruise (160 m/s), 1m boost (240 m/s), 45s boost+rings (330 m/s)
+        this.thrustPower = 95;
+        this.boostMultiplier = 1.65;
+        this.brakePower = 60;
         this.rotationSpeed = 1.8;
         this.rollSpeed = 1.5;
         this.dampening = 0.982; // Space friction for responsive playability
         this.angularDampening = 0.92;
-        this.maxSpeed = 240;
-        this.boostSpeed = 850;
+        this.maxSpeed = 160;
+        this.boostSpeed = 240;
+        this.glideBoostTimer = 0;
 
         // Mode
         this.controlMode = 'explorer'; // 'explorer' or 'simulation'
@@ -353,141 +356,22 @@ export class ShipController {
         if (existing) this.shipGroup.remove(existing);
         if (this.thrusterGroup) this.shipGroup.remove(this.thrusterGroup);
 
+        // No circular cones, shock-diamond rings, or pixelated point sparks —
+        // realistic wing-pod plasma plumes come exclusively from the 2 side thrusters during Shift Boost.
         this.thrusterGroup = new THREE.Group();
         this.thrusterGroup.name = 'reactive-jet-thrusters';
-
-        let rearZ = 6.75;
-        let centerY = 0.02;
-        if (this.shipModel) {
-            this.shipModel.updateMatrixWorld(true);
-            const box = new THREE.Box3().setFromObject(this.shipModel);
-            if (!box.isEmpty()) {
-                rearZ = box.max.z;
-                centerY = (box.min.y + box.max.y) * 0.45;
-            }
-        }
-        // Place nozzle origins cleanly at the stern exhaust bells
-        const nozzleZ = rearZ - 0.05;
-
-        // Primary dual port/starboard engines + dual secondary lower ports + central auxiliary
-        this.nozzlePositions = [
-            new THREE.Vector3(-0.72, centerY, nozzleZ),
-            new THREE.Vector3(0.72, centerY, nozzleZ),
-            new THREE.Vector3(-0.30, centerY - 0.22, nozzleZ),
-            new THREE.Vector3(0.30, centerY - 0.22, nozzleZ),
-            new THREE.Vector3(0.0, centerY + 0.12, nozzleZ)
-        ];
-
         this.flameMeshes = [];
         this.innerCores = [];
         this.shockDiamonds = [];
-
-        // Outer fiery solar-orange plume
-        const outerMat = new THREE.MeshBasicMaterial({
-            color: 0xff4800,
-            transparent: true,
-            opacity: 0.95,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
-
-        // Inner electric cyan/white-hot plasma core
-        const innerMat = new THREE.MeshBasicMaterial({
-            color: 0x00e5ff,
-            transparent: true,
-            opacity: 0.98,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
-
-        // Supersonic Shock Diamond Ring Material
-        const diamondMat = new THREE.MeshBasicMaterial({
-            color: 0x70ffff,
-            transparent: true,
-            opacity: 0.0,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
-
-        const outerGeo = new THREE.ConeGeometry(0.26, 1.8, 16);
-        outerGeo.rotateX(-Math.PI / 2);
-        outerGeo.translate(0, 0, 0.9);
-
-        const innerGeo = new THREE.ConeGeometry(0.14, 1.3, 14);
-        innerGeo.rotateX(-Math.PI / 2);
-        innerGeo.translate(0, 0, 0.65);
-
-        const ringGeo = new THREE.TorusGeometry(0.28, 0.04, 8, 18);
-
-        this.nozzlePositions.forEach((pos, idx) => {
-            const node = new THREE.Group();
-            node.position.copy(pos);
-
-            const outer = new THREE.Mesh(outerGeo, outerMat.clone());
-            const inner = new THREE.Mesh(innerGeo, innerMat.clone());
-
-            outer.renderOrder = 999;
-            inner.renderOrder = 1000;
-
-            node.add(outer);
-            node.add(inner);
-
-            // Add shock diamond rings to the primary twin thrusters (idx 0 and 1)
-            if (idx <= 1) {
-                const ringGroup = new THREE.Group();
-                for (let d = 1; d <= 4; d++) {
-                    const ring = new THREE.Mesh(ringGeo, diamondMat.clone());
-                    ring.position.z = d * 1.3;
-                    ring.scale.setScalar(1.0 - d * 0.15);
-                    ring.renderOrder = 1002;
-                    ringGroup.add(ring);
-                    this.shockDiamonds.push(ring);
-                }
-                node.add(ringGroup);
-            }
-
-            this.thrusterGroup.add(node);
-
-            this.flameMeshes.push(outer);
-            this.innerCores.push(inner);
-        });
-
-        // Trailing plasma spark particles
-        const sparkCount = 140;
-        const sparkGeo = new THREE.BufferGeometry();
-        this.sparkPositions = new Float32Array(sparkCount * 3);
+        this.sparkPoints = null;
+        this.sparkPositions = null;
         this.sparkVelocities = [];
+        this.boostVisualAmount = 0;
 
-        for (let i = 0; i < sparkCount; i++) {
-            this.sparkPositions[i * 3] = 0;
-            this.sparkPositions[i * 3 + 1] = 0;
-            this.sparkPositions[i * 3 + 2] = 0;
-            this.sparkVelocities.push({
-                x: (Math.random() - 0.5) * 0.5,
-                y: (Math.random() - 0.5) * 0.5,
-                z: 6.0 + Math.random() * 14.0,
-                life: Math.random(),
-                nozzleIdx: Math.floor(Math.random() * this.nozzlePositions.length)
-            });
-        }
-
-        sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPositions, 3));
-        const sparkMat = new THREE.PointsMaterial({
-            color: 0xffcc33,
-            size: 0.38,
-            transparent: true,
-            opacity: 0.9,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
-
-        this.sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-        this.sparkPoints.renderOrder = 1005;
-        this.thrusterGroup.add(this.sparkPoints);
-
-        this.thrusterLight = new THREE.PointLight(0x00d4ff, 1.8, 22);
-        this.thrusterLight.position.set(0, centerY, nozzleZ + 0.5);
+        this.thrusterLight = new THREE.PointLight(0x30d8ff, 0, 26);
+        this.thrusterLight.position.set(0, 0.05, 7.2);
         this.thrusterGroup.add(this.thrusterLight);
+        this.thrusterImbalance = false;
 
         this.shipGroup.add(this.thrusterGroup);
     }
@@ -542,53 +426,183 @@ export class ShipController {
 
     _loadShipModel() {
         const loader = new GLTFLoader();
-        // Load the new yellow ship GLB model
+        this.blenderPlumes = [];
+        // Load Blender-unified ship + panoramic Starfield cockpit + animated thruster model
         loader.load(
-            'assets/models/ships/yellow ship.glb',
+            'assets/models/ships/milano_unified.glb',
             (gltf) => {
-                const model = gltf.scene;
-                model.name = 'player-ship-milano';
+                const root = gltf.scene;
+                root.name = 'player-ship-milano-unified';
 
-                // Rotate the model so its nose faces straight forward (-Z) and rear faces the camera
-                model.rotation.y = -Math.PI / 2;
+                const extHull = root.getObjectByName('ExteriorHull') || root;
+                const cockpitNode = root.getObjectByName('CockpitInterior');
 
-                const box = new THREE.Box3().setFromObject(model);
-                const size = box.getSize(new THREE.Vector3());
-                const center = box.getCenter(new THREE.Vector3());
-                const maxDim = Math.max(size.x, size.y, size.z);
-
-                // Scale to hero ship dimensions (13.5 units length)
-                const targetSize = 13.5;
-                const scale = targetSize / maxDim;
-                model.scale.setScalar(scale);
-
-                // Center pivot accurately
-                model.position.x = -center.x * scale;
-                model.position.y = -center.y * scale;
-                model.position.z = -center.z * scale;
-
-                // Tame excessive specular glare to prevent white bloom blowout (roughness >= 0.42, metalness <= 0.45)
-                model.traverse((child) => {
+                extHull.traverse((child) => {
                     if (child.isMesh) {
-                        child.castShadow = true;
-                        child.receiveShadow = true;
-                        if (child.material) {
-                            child.material.roughness = Math.max(child.material.roughness || 0, 0.42);
-                            child.material.metalness = Math.min(child.material.metalness || 0, 0.45);
+                        if (child.name && child.name.startsWith('Thruster_')) {
+                            child.geometry.computeBoundingBox();
+                            const bb = child.geometry.boundingBox;
+                            const lenZ = Math.abs(bb.max.z - bb.min.z);
+                            const lenY = Math.abs(bb.max.y - bb.min.y);
+                            const useZ = lenZ >= lenY;
+                            const axisLen = Math.max(0.5, useZ ? lenZ : lenY);
+                            const isCore = child.name.includes('_Core');
+                            const isAura = child.name.includes('_Aura');
+                            const layerType = isCore ? 0.0 : (isAura ? 2.0 : 1.0);
+
+                            child.material = new THREE.ShaderMaterial({
+                                transparent: true,
+                                depthWrite: false,
+                                blending: THREE.AdditiveBlending,
+                                side: THREE.FrontSide,
+                                uniforms: {
+                                    uTime: { value: 0 },
+                                    uIntensity: { value: 0 },
+                                    uAxisLen: { value: axisLen },
+                                    uUseZ: { value: useZ ? 1.0 : 0.0 },
+                                    uLayerType: { value: layerType }
+                                },
+                                vertexShader: `
+                                    varying vec2 vUv;
+                                    varying vec3 vNormalW;
+                                    varying vec3 vViewDirW;
+                                    varying float vAxial;
+                                    uniform float uAxisLen;
+                                    uniform float uUseZ;
+                                    void main() {
+                                        vUv = uv;
+                                        float ax = uUseZ > 0.5 ? abs(position.z) : abs(position.y);
+                                        vAxial = clamp(ax / uAxisLen, 0.0, 1.0);
+                                        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                                        vNormalW = normalize(normalMatrix * normal);
+                                        vViewDirW = normalize(-mvPos.xyz);
+                                        gl_Position = projectionMatrix * mvPos;
+                                    }
+                                `,
+                                fragmentShader: `
+                                    varying vec2 vUv;
+                                    varying vec3 vNormalW;
+                                    varying vec3 vViewDirW;
+                                    varying float vAxial;
+                                    uniform float uTime;
+                                    uniform float uIntensity;
+                                    uniform float uLayerType;
+
+                                    float hash(vec2 p) {
+                                        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+                                    }
+                                    float vnoise(vec2 p) {
+                                        vec2 i = floor(p);
+                                        vec2 f = fract(p);
+                                        vec2 u = f * f * (3.0 - 2.0 * f);
+                                        return mix(
+                                            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+                                            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+                                            u.y
+                                        );
+                                    }
+                                    float fbm(vec2 p) {
+                                        float v = 0.0;
+                                        float a = 0.5;
+                                        for (int i = 0; i < 3; i++) {
+                                            v += a * vnoise(p);
+                                            p = p * 2.05 + vec2(1.7, 9.2);
+                                            a *= 0.5;
+                                        }
+                                        return v;
+                                    }
+
+                                    void main() {
+                                        if (uIntensity <= 0.005) discard;
+                                        float ndv = abs(dot(normalize(vNormalW), normalize(vViewDirW)));
+                                        // Smooth silhouette fade ONLY near grazing rim (ndv < 0.25) so behind-ship view stays bright
+                                        float rimSoft = smoothstep(0.01, 0.26, ndv);
+                                        float bodyBoost = mix(0.65, 1.0, ndv);
+                                        float edgeSoft = rimSoft * bodyBoost;
+
+                                        // Smooth mouth entry & long graceful plasma lance tail fade
+                                        float tailFade = 1.0 - smoothstep(0.22, 0.99, vAxial);
+                                        float mouthFade = smoothstep(0.0, 0.03, vAxial);
+
+                                        // Continuous silky longitudinal plasma flow (no pixels or dots)
+                                        float flow = fbm(vec2(vUv.x * 6.0, vAxial * 4.2 - uTime * 9.0));
+                                        float streak = 0.85 + 0.30 * flow;
+
+                                        // Reference plasma palette: white core -> electric cyan -> cobalt blue -> indigo violet
+                                        vec3 whiteHot = vec3(1.00, 0.99, 1.00);
+                                        vec3 cyanGlow = vec3(0.06, 0.85, 1.00);
+                                        vec3 cobalt   = vec3(0.10, 0.40, 1.00);
+                                        vec3 violet   = vec3(0.26, 0.10, 0.92);
+
+                                        vec3 col;
+                                        float alpha;
+                                        if (uLayerType < 0.5) {
+                                            // Incandescent white-cyan inner core spear
+                                            col = mix(whiteHot, cyanGlow, smoothstep(0.25, 0.92, vAxial));
+                                            alpha = edgeSoft * tailFade * mouthFade * streak * 1.35;
+                                        } else if (uLayerType < 1.5) {
+                                            // Main electric cyan -> royal cobalt sheath
+                                            col = mix(cyanGlow, cobalt, smoothstep(0.08, 0.65, vAxial));
+                                            col = mix(col, violet, smoothstep(0.55, 1.0, vAxial));
+                                            alpha = edgeSoft * tailFade * mouthFade * streak * 0.88;
+                                        } else {
+                                            // Outer soft indigo-violet volumetric halo
+                                            col = mix(cobalt, violet, smoothstep(0.15, 0.85, vAxial));
+                                            alpha = pow(rimSoft, 1.4) * tailFade * mouthFade * streak * 0.46;
+                                        }
+
+                                        gl_FragColor = vec4(col, clamp(alpha * uIntensity, 0.0, 1.0));
+                                    }
+                                `
+                            });
+                            child.visible = false;
+                            child.renderOrder = isCore ? 1002 : (isAura ? 999 : 1001);
+                            this.blenderPlumes.push(child);
+                        } else {
+                            child.castShadow = true;
+                            child.receiveShadow = true;
+                            if (child.material) {
+                                child.material.roughness = Math.max(child.material.roughness || 0, 0.42);
+                                child.material.metalness = Math.min(child.material.metalness || 0, 0.45);
+                            }
                         }
                     }
                 });
 
-                this.shipModel = model;
-                this.shipGroup.add(model);
-                this.modelLoaded = true;
+                this.shipModel = extHull;
+                this.shipGroup.add(extHull);
 
-                // Configure thrusters on the rear stern of the yellow ship
+                if (cockpitNode && this.dashboard) {
+                    cockpitNode.traverse((child) => {
+                        if (child.isMesh && child.material) {
+                            const mats = Array.isArray(child.material) ? child.material : [child.material];
+                            const newMats = mats.map((m) => {
+                                const matN = (m?.name || '').toLowerCase();
+                                if (matN.includes('glass') || matN.includes('window')) {
+                                    return new THREE.MeshPhysicalMaterial({
+                                        color: 0x88ccff,
+                                        transparent: true,
+                                        opacity: 0.02,
+                                        roughness: 0.02,
+                                        metalness: 0.0,
+                                        depthWrite: false,
+                                        side: THREE.DoubleSide
+                                    });
+                                }
+                                return m;
+                            });
+                            child.material = Array.isArray(child.material) ? newMats : newMats[0];
+                        }
+                    });
+                    this.dashboard.add(cockpitNode);
+                }
+
+                this.modelLoaded = true;
                 this._setupThrusterNozzles();
             },
             undefined,
             (err) => {
-                console.error('Error loading assets/models/ships/yellow ship.glb, falling back:', err);
+                console.error('Error loading assets/models/ships/milano_unified.glb, falling back:', err);
                 this._buildFallbackMesh();
             }
         );
@@ -602,56 +616,21 @@ export class ShipController {
     }
     
     _setupDashboard(scene) {
-        const loader = new GLTFLoader();
         this.dashboard = new THREE.Group();
-        
-        // Load Control Dashboard GLB
-        loader.load('assets/models/ships/control dash board.glb', (gltf) => {
-            const model = gltf.scene;
-            const box = new THREE.Box3().setFromObject(model);
-            const center = box.getCenter(new THREE.Vector3());
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z);
-            
-            const scale = 25 / maxDim;
-            model.position.copy(center).multiplyScalar(-1 * scale);
-            model.scale.setScalar(scale);
-            this.dashboard.add(model);
-        }, undefined, (err) => {
-            console.warn('control dash board.glb failed to load:', err);
-        });
+        this.dashboard.name = 'milano-cockpit-root';
 
-        // Load Spaceship Corridor GLB (ship corridor.glb)
-        loader.load('assets/models/ships/ship corridor.glb', (gltf) => {
-            const corridor = gltf.scene;
-            const box = new THREE.Box3().setFromObject(corridor);
-            const center = box.getCenter(new THREE.Vector3());
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z);
-            
-            const scale = 50 / maxDim;
-            corridor.position.copy(center).multiplyScalar(-1 * scale);
-            corridor.position.z += 8;
-            corridor.scale.setScalar(scale);
-            this.dashboard.add(corridor);
-        }, undefined, (err) => {
-            console.warn('ship corridor.glb failed to load:', err);
-        });
-
-        const interiorLight = new THREE.PointLight(0xffeedd, 1.8, 60);
-        interiorLight.position.set(0, 5, 5);
+        const interiorLight = new THREE.PointLight(0xffeedd, 2.0, 60);
+        interiorLight.position.set(0, 3, 2);
         this.dashboard.add(interiorLight);
         
-        const ambient = new THREE.AmbientLight(0x333344, 1.8);
+        const ambient = new THREE.AmbientLight(0x3a4866, 2.0);
         this.dashboard.add(ambient);
         
-        // Interior cockpit accent light — cool-white, zero intensity until ignition
-        // (avoids orange bleed into exterior view when dashboard.visible = false)
+        // Interior cockpit accent light
         this.dashLight = new THREE.PointLight(0xaaccff, 0, 40);
-        this.dashLight.position.set(0, 2, -2);
+        this.dashLight.position.set(0, 1.5, -1);
         this.dashboard.add(this.dashLight);
         
-        // Do not add to scene until dashboard is activated
         this.dashboard.visible = false;
     }
 
@@ -689,70 +668,14 @@ export class ShipController {
             if (canvas) input.requestPointerLock(canvas);
         }
         
-        // Handle Global View Toggle
+        // Handle Global View Toggle (Cockpit <-> 3rd-Person Exterior)
         if (input && input.isPressed('KeyR')) {
             if (!this.rPressed) {
                 this.rPressed = true;
-                const isChapter0 = (!this.engine || !this.engine.chapter0 || (this.state && this.state.chapter === 0));
                 if (this.viewState === 'ship' || this.viewState === 'transition_out') {
-                    this.viewState = 'transition_in';
-                    this.mesh.visible = false;
-                    this.scene.add(this.dashboard);
-                    if (this.dashboard) this.dashboard.visible = true;
-                    if (UI.hide && !isChapter0) UI.hide('controls-hint');
-                    
-                    // Dashboard FRIDAY Telemetry Render - only active when Friday AI is actually integrated
-                    const isFridayActive = this.state && this.state.chapter >= 1 && (this.state.dialogueFlags && this.state.dialogueFlags.fridayIntegrated);
-                    if (isFridayActive) {
-                        const archiveDiv = document.createElement('div');
-                        archiveDiv.id = 'friday-telemetry-archive';
-                        archiveDiv.style.position = 'absolute';
-                        archiveDiv.style.left = '40px';
-                        archiveDiv.style.bottom = '120px';
-                        archiveDiv.style.padding = '15px';
-                        archiveDiv.style.backgroundColor = 'rgba(0, 15, 30, 0.85)';
-                        archiveDiv.style.border = '1px solid #00d4ff';
-                        archiveDiv.style.color = '#00d4ff';
-                        archiveDiv.style.fontFamily = 'monospace';
-                        archiveDiv.style.fontSize = '14px';
-                        archiveDiv.style.pointerEvents = 'none';
-                        archiveDiv.style.zIndex = '1000';
-                        archiveDiv.style.boxShadow = '0 0 10px rgba(0, 212, 255, 0.3)';
-                        
-                        let telemetryData = null;
-                        const scData = this.state && this.state.scannedPlanetTelemetry;
-                        if (scData) {
-                            const keys = Object.keys(scData);
-                            if (keys.length > 0) {
-                                telemetryData = scData[keys[keys.length - 1]];
-                            }
-                        }
-                        
-                        if (telemetryData) {
-                            archiveDiv.innerHTML = `[FRIDAY TELEMETRY ARCHIVE: ${telemetryData.name}]<br/>
-Classification: ${telemetryData.type}<br/>
-Surface Gravity: ${telemetryData.gravity} m/s² | Mass: ${telemetryData.mass}<br/>
-Escape Velocity: ${telemetryData.escapeVelocity} km/s<br/>
-Recommended Insertion Burn: Vector Prograde @ ${telemetryData.recommendedOrbitalBurn} m/s`;
-                        } else {
-                            archiveDiv.innerHTML = `[FRIDAY TELEMETRY ARCHIVE]<br/>
-No astronomical body targeted. Press [F] near a planet to record telemetry.`;
-                        }
-                        document.body.appendChild(archiveDiv);
-                    }
-                    
+                    this.enterCockpitView(false);
                 } else if (this.viewState === 'dashboard' || this.viewState === 'transition_in') {
-                    this.viewState = 'transition_out';
-                    
-                    const archiveDiv = document.getElementById('friday-telemetry-archive');
-                    if (archiveDiv) archiveDiv.remove();
-                    
-                    if (this.dashboard) {
-                        this.dashboard.visible = false;
-                        this.scene.remove(this.dashboard);
-                    }
-                    this.mesh.visible = true;
-                    if (UI.hide && !isChapter0) UI.hide('controls-hint');
+                    this.exitCockpitView(false);
                 }
             }
         } else {
@@ -765,6 +688,14 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
         if (this.autopilot) {
             this._updateAutopilot(dt, camera);
             return;
+        }
+
+        // Ensure thruster group stays visible in exterior flight after any docking/undocking transition
+        if (this.thrusterGroup && !this.docked && this.mesh && this.mesh.visible) {
+            this.thrusterGroup.visible = true;
+        }
+        if (this.glideBoostTimer > 0) {
+            this.glideBoostTimer = Math.max(0, this.glideBoostTimer - dt);
         }
 
         // Only process input in flight mode
@@ -788,19 +719,22 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
     }
 
     _processInput(dt, input) {
-        // ── COCKPIT / DASHBOARD GUARD ──────────────────────────────────
-        // When the player is inside the cockpit UI, disable all flight rotation
-        // and thrust so that [E] (ignite), [SPACE] (arm), etc. are not
-        // intercepted as ship roll/brake inputs.
+        // ── COCKPIT / DASHBOARD GUARD (only locked during Chapter 0 prologue before ignition) ──
+        const isChapter0Locked = (this.state && this.state.chapter === 0 && !this.shipIgnited);
         const isDashboardView = this.viewState === 'dashboard' ||
                                 this.viewState === 'transition_in';
-        if (isDashboardView) {
-            // Still allow power-routing digit keys to work, but nothing else.
+        if (isDashboardView && isChapter0Locked) {
             if (input.isPressed('Digit1')) this.setPowerRouting('engine');
             if (input.isPressed('Digit2')) this.setPowerRouting('cooling');
             if (input.isPressed('Digit3')) this.setPowerRouting('sensors');
             if (input.isPressed('Digit4')) this.setPowerRouting('shields');
-            return; // ← skip ALL thrust, rotation, and brake processing
+            return;
+        }
+
+        if (this._inputLocked) {
+            this.thrusting = false;
+            this.boosting = false;
+            return;
         }
 
         // Power Routing
@@ -845,14 +779,14 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
             if ((input.isDown('ShiftLeft') || input.isDown('ShiftRight')) && !this.boostLocked) {
                 this.boosting = true;
                 thrust *= this.boostMultiplier;
-                // Boost heat: 8/sec
+                // Boost heat: 8/sec & higher deuterium fuel consumption
                 this.state.ship.heat = MU.clamp(this.state.ship.heat + dt * 8, 0, 100);
+                this.state.ship.fuel = MU.clamp(this.state.ship.fuel - dt * 1.15, 0, 100);
             } else if (this.thrusting) {
-                // Normal thrust heat: 1.5/sec
+                // Normal thrust heat: 1.5/sec & gentle fuel burn
                 this.state.ship.heat = MU.clamp(this.state.ship.heat + dt * 1.5, 0, 100);
+                this.state.ship.fuel = MU.clamp(this.state.ship.fuel - dt * 0.35, 0, 100);
             }
-            // Fuel is temporarily unlimited
-            this.state.ship.fuel = 100;
 
             // Apply thrust
             const thrustForce = this.thrustPower * dt;
@@ -885,16 +819,7 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
             this.quaternion.premultiply(this._tempQ);
         }
 
-        // Roll  (KeyQ = left roll, KeyE = right roll)
-        if (input.isDown('KeyQ')) {
-            this._tempQ.setFromAxisAngle(this.getForward(), this.rollSpeed * dt);
-            this.quaternion.premultiply(this._tempQ);
-        }
-        if (input.isDown('KeyE')) {
-            this._tempQ.setFromAxisAngle(this.getForward(), -this.rollSpeed * dt);
-            this.quaternion.premultiply(this._tempQ);
-        }
-
+        // Mouse look pitch/yaw only — Q/E ship roll removed per user request
         // Explorer mode auto-stabilization
         if (this.controlMode === 'explorer') {
             // Auto-level roll
@@ -912,9 +837,12 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
     }
 
     _updatePhysics(dt) {
-        // Clamp speed calibrated for cruise (220 m/s) and boost (780 m/s)
+        // Clamp speed calibrated for cruise (160 m/s), boost (240 m/s), and glide-ring boost surge (330 m/s)
         const speed = this.velocity.length();
-        let maxAllowed = this.boosting ? (this.boostSpeed || 780) : (this.maxSpeed || 220);
+        let maxAllowed = this.boosting ? (this.boostSpeed || 240) : (this.maxSpeed || 160);
+        if (this.glideBoostTimer > 0) {
+            maxAllowed = Math.max(maxAllowed, 330);
+        }
         if (this.frostSlowdown) {
             maxAllowed *= 0.4; // 60% speed reduction from cryogenic frost hazard
         }
@@ -983,120 +911,38 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
     }
 
     _updateTrails(dt) {
-        if (!this.flameMeshes || this.flameMeshes.length === 0) return;
-
-        const input = (this.engine && this.engine.input) || this.currentInput;
-        const isForwardKey = !!(input && (input.isDown('KeyW') || input.isDown('ArrowUp')));
-        const isReverseKey = !!(input && (input.isDown('KeyS') || input.isDown('ArrowDown')));
-        const isThrusting = this.thrusting || isForwardKey || isReverseKey;
-        const speed = this.velocity.length();
-        const speedRatio = THREE.MathUtils.clamp(speed / (this.maxSpeed || 240), 0, 1);
+        const isShiftBoost = Boolean(this.boosting && !this.boostLocked);
         const time = performance.now() * 0.001;
 
-        let targetScaleZ = 0.22;
-        let targetScaleXY = 0.42;
-        let targetOpacity = 0.28;
-        let diamondOpacity = 0.0;
-        let diamondScale = 0.1;
-        let outerHex = 0xff4800;
-        let innerHex = 0x00e5ff;
+        this.boostVisualAmount = THREE.MathUtils.lerp(
+            this.boostVisualAmount || 0,
+            isShiftBoost ? 1.0 : 0.0,
+            dt * (isShiftBoost ? 12.0 : 14.0)
+        );
+        const active = this.boostVisualAmount > 0.015;
 
-        if (this.boosting && (isThrusting || speed > 10)) {
-            // High Boost: Colossal elongated roaring afterburner plume with shock diamonds
-            targetScaleZ = 6.8 + Math.sin(time * 32.0) * 0.65 + (Math.random() * 0.35);
-            targetScaleXY = 1.95 + Math.sin(time * 20.0) * 0.14;
-            targetOpacity = 1.0;
-            diamondOpacity = 0.94;
-            diamondScale = 1.6;
-            outerHex = 0xff2200;
-            innerHex = 0xffffff;
-        } else if (isThrusting || speed > 4) {
-            // Normal Flight: Vibrant, steady, energized jet flames
-            targetScaleZ = 2.6 + (speedRatio * 0.8) + Math.sin(time * 16.0) * 0.25 + (Math.random() * 0.15);
-            targetScaleXY = 1.05 + Math.sin(time * 12.0) * 0.06;
-            targetOpacity = 0.95;
-            diamondOpacity = 0.18;
-            diamondScale = 0.55;
-            outerHex = 0xff4800;
-            innerHex = 0x00e5ff;
-        } else {
-            // Idle: Gentle dormant standby nozzle glow at the engine bells
-            targetScaleZ = 0.22 + Math.sin(time * 4.0) * 0.03;
-            targetScaleXY = 0.42 + Math.sin(time * 3.0) * 0.02;
-            targetOpacity = 0.28;
-            diamondOpacity = 0.0;
-            diamondScale = 0.1;
-            outerHex = 0xff3b00;
-            innerHex = 0x00aacc;
-        }
-
-        this.flameMeshes.forEach((mesh, idx) => {
-            mesh.scale.z = THREE.MathUtils.lerp(mesh.scale.z, targetScaleZ, dt * 24.0);
-            mesh.scale.x = THREE.MathUtils.lerp(mesh.scale.x, targetScaleXY, dt * 18.0);
-            mesh.scale.y = mesh.scale.x;
-            mesh.material.opacity = THREE.MathUtils.lerp(mesh.material.opacity, targetOpacity, dt * 18.0);
-            mesh.material.color.setHex(outerHex);
-
-            const inner = this.innerCores && this.innerCores[idx];
-            if (inner) {
-                inner.scale.z = mesh.scale.z * 0.85;
-                inner.scale.x = mesh.scale.x * 0.65;
-                inner.scale.y = inner.scale.x;
-                inner.material.opacity = targetOpacity;
-                inner.material.color.setHex(innerHex);
-            }
-        });
-
-        // Update supersonic shock diamond rings
-        if (this.shockDiamonds && this.shockDiamonds.length > 0) {
-            this.shockDiamonds.forEach((ring, rIdx) => {
-                const baseD = 1.0 - (rIdx % 4) * 0.15;
-                const pulse = 1.0 + Math.sin(time * 26.0 + rIdx) * 0.08;
-                ring.scale.setScalar(diamondScale * baseD * pulse);
-                ring.material.opacity = THREE.MathUtils.lerp(ring.material.opacity, diamondOpacity, dt * 18.0);
+        if (this.blenderPlumes && this.blenderPlumes.length > 0) {
+            const pulse = 0.95 + Math.sin(time * 28.0) * 0.05;
+            this.blenderPlumes.forEach((bPlume) => {
+                bPlume.visible = active;
+                if (active) {
+                    const lengthStretch = (0.45 + 0.85 * this.boostVisualAmount) * pulse;
+                    const useZ = !bPlume.material?.uniforms?.uUseZ || bPlume.material.uniforms.uUseZ.value > 0.5;
+                    if (useZ) bPlume.scale.set(1.0, 1.0, lengthStretch);
+                    else bPlume.scale.set(1.0, lengthStretch, 1.0);
+                    if (bPlume.material && bPlume.material.uniforms) {
+                        bPlume.material.uniforms.uTime.value = time;
+                        bPlume.material.uniforms.uIntensity.value = this.boostVisualAmount;
+                    }
+                } else if (bPlume.material && bPlume.material.uniforms) {
+                    bPlume.material.uniforms.uIntensity.value = 0.0;
+                }
             });
         }
 
-        if (this.sparkPoints && this.sparkVelocities) {
-            const posAttr = this.sparkPoints.geometry.attributes.position;
-            const mult = (this.boosting && isThrusting) ? 3.5 : (isThrusting ? 1.0 : 0.1);
-
-            for (let i = 0; i < this.sparkVelocities.length; i++) {
-                const s = this.sparkVelocities[i];
-                s.life -= dt * (2.6 * mult);
-
-                if (s.life <= 0) {
-                    s.life = 1.0;
-                    const nPos = this.nozzlePositions[s.nozzleIdx];
-                    this.sparkPositions[i * 3] = nPos.x + (Math.random() - 0.5) * 0.12;
-                    this.sparkPositions[i * 3 + 1] = nPos.y + (Math.random() - 0.5) * 0.12;
-                    this.sparkPositions[i * 3 + 2] = nPos.z + 0.1;
-                } else {
-                    this.sparkPositions[i * 3] += s.x * dt * 8.0;
-                    this.sparkPositions[i * 3 + 1] += s.y * dt * 8.0;
-                    this.sparkPositions[i * 3 + 2] += s.z * dt * (16.0 * mult);
-                }
-            }
-            posAttr.needsUpdate = true;
-            this.sparkPoints.material.opacity = isThrusting ? (this.boosting ? 1.0 : 0.92) : 0.15;
-        }
-
         if (this.thrusterLight) {
-            const lightTarget = this.boosting ? 5.5 : (isThrusting ? 2.2 : 0.3);
-            this.thrusterLight.intensity = THREE.MathUtils.lerp(this.thrusterLight.intensity, lightTarget, dt * 15.0);
+            this.thrusterLight.intensity = active ? (2.2 * this.boostVisualAmount) : 0.0;
         }
-
-        // Update engine glow intensity on ship materials if present
-        const targetGlow = isThrusting ? (this.boosting ? 2.2 : 1.1) : 0.2;
-        this.mesh.traverse(child => {
-            if (child.name && child.name.startsWith('engine-glow') && child.material) {
-                child.material.emissiveIntensity = THREE.MathUtils.lerp(
-                    child.material.emissiveIntensity,
-                    targetGlow,
-                    0.14
-                );
-            }
-        });
     }
 
     _updateExhaustSparks(dt, isThrusting) {
@@ -1243,8 +1089,8 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
         if (!camera) return;
         if (!this.dashboard) return; // Wait until loaded
 
-        const dashPosOffset = new THREE.Vector3(0, 2, 8);
-        const dashLookOffset = new THREE.Vector3(0, 0, -10);
+        const dashPosOffset = new THREE.Vector3(0, 0.08, 0.0);
+        const dashLookOffset = new THREE.Vector3(0, -0.45, -35);
 
         // Helper to safely apply world position to a potentially parented camera
         const setCameraWorldPos = (worldPos, lerpSpeed = null) => {
@@ -1292,7 +1138,7 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
         }
         else if (this.viewState === 'transition_in') {
             const camTargetPos = dashPosOffset.clone().applyQuaternion(this.quaternion).add(this.position);
-            setCameraWorldPos(camTargetPos, Math.min(1.0, 10.0 * dt));
+            setCameraWorldPos(camTargetPos, Math.min(1.0, 12.0 * dt));
             
             const lookTarget = dashLookOffset.clone().applyQuaternion(this.quaternion).add(this.position);
             camera.lookAt(lookTarget);
@@ -1300,12 +1146,14 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
             // Compute distance in world space for accuracy
             const worldCamPos = new THREE.Vector3();
             camera.getWorldPosition(worldCamPos);
-            if (worldCamPos.distanceTo(camTargetPos) < 1.8) {
+            if (worldCamPos.distanceTo(camTargetPos) < 2.2) {
                 this.viewState = 'dashboard';
+                if (this.dashLight) this.dashLight.intensity = 1.6;
                 const isChapter0 = (!this.engine || !this.engine.chapter0 || (this.state && this.state.chapter === 0));
                 if (!isChapter0) {
-                    UI.setText('controls-hint', '[ R ] RETURN TO SHIP');
-                    document.getElementById('controls-hint').classList.add('neon-hud-text');
+                    UI.setText('controls-hint', '[ R ] 3RD PERSON VIEW | [W/A/S/D] FLY | [SHIFT] BOOST');
+                    const hintEl = document.getElementById('controls-hint');
+                    if (hintEl) hintEl.classList.add('neon-hud-text');
                     UI.show('controls-hint');
                 }
             }
@@ -1316,14 +1164,19 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
 
             const lookTarget = dashLookOffset.clone().applyQuaternion(this.quaternion).add(this.position);
             camera.lookAt(lookTarget);
-            
-            // Allow Chapter0 or missions to override HUD prompts by not calling it every frame
+
+            // Wide-angle Starfield cockpit FOV + boost panoramic expansion
+            const speed = this.velocity.length();
+            const speedRatio = THREE.MathUtils.clamp(speed / (this.maxSpeed || 160), 0, 1);
+            const targetFov = (this.boosting || this.glideBoostTimer > 0) ? 84.0 : (72.0 + speedRatio * 2.0);
+            camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, dt * 6.0);
+            camera.updateProjectionMatrix();
         }
         else if (this.viewState === 'transition_out') {
             const camTargetPos = this._tempV.copy(this.cameraOffset)
                 .applyQuaternion(this.quaternion)
                 .add(this.position);
-            setCameraWorldPos(camTargetPos, Math.min(1.0, 10.0 * dt));
+            setCameraWorldPos(camTargetPos, Math.min(1.0, 12.0 * dt));
 
             const lookTarget = this.position.clone()
                 .addScaledVector(this.getForward(), this.cameraLookAhead);
@@ -1333,12 +1186,57 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
             camera.getWorldPosition(worldCamPos);
             if (worldCamPos.distanceTo(camTargetPos) < 2.5) {
                 this.viewState = 'ship';
+                if (this.dashLight) this.dashLight.intensity = 0;
                 const isChapter0 = (!this.engine || !this.engine.chapter0 || (this.state && this.state.chapter === 0));
                 if (!isChapter0) {
-                    UI.hide('controls-hint');
-                    document.getElementById('controls-hint').classList.remove('neon-hud-text');
+                    UI.setText('controls-hint', '[W/A/S/D] FLY | [SHIFT] BOOST | [R] COCKPIT VIEW');
+                    const hintEl = document.getElementById('controls-hint');
+                    if (hintEl) hintEl.classList.remove('neon-hud-text');
                 }
             }
+        }
+    }
+
+    enterCockpitView(instant = false) {
+        if (!this.dashboard) return;
+        this.viewState = instant ? 'dashboard' : 'transition_in';
+        this.mesh.visible = false;
+        if (this.dashboard.parent !== this.scene) this.scene.add(this.dashboard);
+        this.dashboard.visible = true;
+        if (this.dashLight) this.dashLight.intensity = 1.6;
+        const isChapter0 = (!this.engine || !this.engine.chapter0 || (this.state && this.state.chapter === 0));
+        if (!isChapter0) {
+            UI.setText('controls-hint', '[ R ] 3RD PERSON VIEW | [W/A/S/D] FLY | [SHIFT] BOOST');
+            UI.show('controls-hint');
+        }
+        const isFridayActive = this.state && this.state.chapter >= 1 && (this.state.dialogueFlags && this.state.dialogueFlags.fridayIntegrated);
+        if (isFridayActive && !document.getElementById('friday-telemetry-archive')) {
+            const archiveDiv = document.createElement('div');
+            archiveDiv.id = 'friday-telemetry-archive';
+            archiveDiv.style.cssText = 'position:absolute;left:24px;bottom:270px;padding:10px 14px;background:rgba(0,15,30,0.82);border:1px solid #00d4ff;color:#00d4ff;font-family:monospace;font-size:12px;pointer-events:none;z-index:1000;box-shadow:0 0 10px rgba(0,212,255,0.28);';
+            const scData = this.state && this.state.scannedPlanetTelemetry;
+            const keys = scData ? Object.keys(scData) : [];
+            const telemetryData = keys.length > 0 ? scData[keys[keys.length - 1]] : null;
+            archiveDiv.innerHTML = telemetryData
+                ? `[FRIDAY TELEMETRY ARCHIVE: ${telemetryData.name}]<br/>Classification: ${telemetryData.type}<br/>Surface Gravity: ${telemetryData.gravity} m/s² | Mass: ${telemetryData.mass}`
+                : `[FRIDAY TELEMETRY ARCHIVE]<br/>Cockpit flight online. Press [R] anytime for 3rd-person view.`;
+            document.body.appendChild(archiveDiv);
+        }
+    }
+
+    exitCockpitView(instant = false) {
+        this.viewState = instant ? 'ship' : 'transition_out';
+        const archiveDiv = document.getElementById('friday-telemetry-archive');
+        if (archiveDiv) archiveDiv.remove();
+        if (this.dashboard) {
+            this.dashboard.visible = false;
+            this.scene.remove(this.dashboard);
+        }
+        if (this.dashLight) this.dashLight.intensity = 0;
+        this.mesh.visible = true;
+        const isChapter0 = (!this.engine || !this.engine.chapter0 || (this.state && this.state.chapter === 0));
+        if (!isChapter0) {
+            UI.setText('controls-hint', '[W/A/S/D] FLY | [SHIFT] BOOST | [R] COCKPIT VIEW');
         }
     }
 
@@ -1426,29 +1324,52 @@ No astronomical body targeted. Press [F] near a planet to record telemetry.`;
     }
 
     checkCollision(colliderPos, colliderRadius, damageAmount = 15, allowDockingBypass = false) {
-        if (this.docked) return false;
+        if (this.docked || this._inputLocked) return false;
         const dist = this.position.distanceTo(colliderPos);
         
-        // Docking corridor bypass
-        if (allowDockingBypass && dist < 70 && this.velocity.length() < 30) {
+        // Docking corridor bypass (only when gliding gently onto a landing zone)
+        if (allowDockingBypass && dist < 85 && this.velocity.length() < 42) {
             return false;
         }
         
-        const minSafeDist = colliderRadius + 6.0; // ship collision radius
+        const minSafeDist = colliderRadius + 7.0; // ship collision radius
         if (dist < minSafeDist) {
-            // Calculate outward collision normal
-            const normal = this.position.clone().sub(colliderPos).normalize();
-            // Push ship out of the collider surface
-            this.position.copy(colliderPos).addScaledVector(normal, minSafeDist);
+            // Safe outward collision normal (never zero-length NaN)
+            const normal = dist > 0.001
+                ? this.position.clone().sub(colliderPos).normalize()
+                : new THREE.Vector3(0, 1, 0);
+            // Push ship cleanly outside collider surface so it never gets stuck inside
+            this.position.copy(colliderPos).addScaledVector(normal, minSafeDist + 1.2);
+            this._updateMesh();
             
-            // Deflect and dampen velocity (bounce back)
             const incomingSpeed = this.velocity.length();
-            this.velocity.reflect(normal).multiplyScalar(0.35);
+            const vDotN = this.velocity.dot(normal);
+            if (vDotN < 0) {
+                this.velocity.addScaledVector(normal, -vDotN * 1.45);
+            }
+            if (this.velocity.length() < 16) {
+                this.velocity.addScaledVector(normal, 18);
+            } else {
+                this.velocity.multiplyScalar(0.55);
+            }
             
-            // Apply collision damage and camera shake
-            if (incomingSpeed > 5.0) {
-                this.takeDamage(damageAmount);
-                if (this.engine) this.engine.flashDamage();
+            // Apply proportional hull impact damage, flash, sound & throttled warning
+            if (incomingSpeed > 6.0) {
+                const scaledDmg = Math.max(2, Math.min(damageAmount, Math.round(incomingSpeed * 0.09)));
+                this.takeDamage(scaledDmg);
+                if (this.engine) {
+                    this.engine.flashDamage();
+                    if (this.engine.gameInstance && this.engine.gameInstance.audioManager && this.engine.gameInstance.audioManager.initialized) {
+                        if (typeof this.engine.gameInstance.audioManager.playDamageAlarm === 'function') {
+                            this.engine.gameInstance.audioManager.playDamageAlarm();
+                        }
+                    }
+                }
+                const now = performance.now();
+                if (!this._lastImpactNotify || now - this._lastImpactNotify > 1800) {
+                    this._lastImpactNotify = now;
+                    UI.notify('HULL IMPACT', `Collision detected! Shields & Hull took ${scaledDmg}% impact shock.`, 'warning', 2200);
+                }
             }
             return true;
         }

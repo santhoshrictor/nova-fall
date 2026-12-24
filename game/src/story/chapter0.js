@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 import { UI } from '../core/engine.js';
-import { createDamagedSpaceScene } from '../world/space.js';
-import { JumpchainGate, JumpSequence, GateActivation } from '../gameplay/jumpchain.js';
-import { ShipController } from '../gameplay/ship.js';
+import { createDamagedSpaceScene } from '../world/space.js?v=20261224-12';
+import { JumpchainGate, JumpSequence, GateActivation } from '../gameplay/jumpchain.js?v=20261224-12';
+import { ShipController } from '../gameplay/ship.js?v=20261224-12';
 import { FridayVoice } from '../core/audio.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -102,8 +102,9 @@ function createCosmicDust() {
     group.name  = 'ch0-dust';
 
     const BANDS = [
-        { r: 0,   g: 212, b: 255, hex: 0x00d4ff, count: 1600, baseR: 6000, ribbonW: 3000, ySpread: 3500, size: 60, opacity: 0.30 },
-        { r: 121, g: 40,  b: 202, hex: 0x7928ca, count: 1200, baseR: 8000, ribbonW: 4000, ySpread: 5000, size: 80, opacity: 0.24 }
+        { r: 0,   g: 218, b: 255, hex: 0x00daff, count: 1800, baseR: 5500, ribbonW: 3200, ySpread: 3800, size: 110, opacity: 0.42 },
+        { r: 145, g: 68,  b: 235, hex: 0x9144eb, count: 1400, baseR: 7500, ribbonW: 4200, ySpread: 5000, size: 135, opacity: 0.34 },
+        { r: 255, g: 175, b: 75,  hex: 0xffaf4b, count: 900,  baseR: 9000, ribbonW: 3600, ySpread: 4200, size: 150, opacity: 0.28 }
     ];
 
     for (const b of BANDS) {
@@ -281,29 +282,30 @@ export class Chapter0Scene {
         window.addEventListener('contextmenu', this._onContextMenu);
 
         // ══════════════════════════════════════════════════════
-        // DEEP NAVY COSMIC ATMOSPHERE
+        // PLEASANT BRIGHTER COLORFUL NEBULA COSMIC ATMOSPHERE
         // ══════════════════════════════════════════════════════
-        this.scene.background = new THREE.Color(0x060c1d);
-        this.scene.fog = new THREE.FogExp2(0x081228, 0.00015);
+        this.scene.background = new THREE.Color(0x0b1834);
+        this.scene.fog = new THREE.FogExp2(0x0c1a3a, 0.00008);
 
         // ── VOLUMETRIC 360° STARFIELD ──────────────────────────
-        this.starfield = createVolumetricStarfield(5000);
+        this.starfield = createVolumetricStarfield(5500);
         this.scene.add(this.starfield);
 
-        // ── COSMIC DUST RIBBONS (cyan + violet, full 360°) ─────
+        // ── RICH COLORFUL COSMIC NEBULA CLOUDS (cyan + violet + warm amber) ──
         this.cosmicDust = createCosmicDust();
         this.scene.add(this.cosmicDust);
 
-        // ── FLOATING SPACE DEBRIS FIELD ────────────────────────
-        this.debrisField = createChapter0DebrisField(55);
-        this.scene.add(this.debrisField);
+        // Uncluttered prologue space (flat floating debris triangles removed cleanly)
+        this.debrisField = null;
 
         // ══════════════════════════════════════════════════════
         // THREE-POINT STUDIO / CINEMATIC LIGHTING RIG
         // ══════════════════════════════════════════════════════
 
-        // 1. Indigo ambient fill — eliminates all pitch-black pockets
-        const ambientLight = new THREE.AmbientLight(0x253b5c, 2.8);
+        // 1. Pleasant hemisphere & ambient fill — soft colorful blue/gold space bounce
+        const hemiLight = new THREE.HemisphereLight(0x4a78c4, 0x2a1d44, 1.8);
+        this.scene.add(hemiLight);
+        const ambientLight = new THREE.AmbientLight(0x3a5480, 3.0);
         this.scene.add(ambientLight);
 
         // 2. Key Sun — high-left specular highlight across Milano metallic surfaces
@@ -438,27 +440,27 @@ export class Chapter0Scene {
                 {
                     speaker: 'COMMANDER VANCE',
                     portrait: '🎖️',
-                    text: "Congratulations on your commissioning, Ranger Elyraan. Graduating top of the Solara Academy is no small feat."
+                    text: "Congratulations on making it into the Space Rangers, Eliron. You earned your wings, so give this expedition everything you've got."
                 },
                 {
                     speaker: 'COMMANDER VANCE',
                     portrait: '🎖️',
-                    text: "Before you are assigned deep-sector jump patrols, High Command requires preliminary qualification runs across the home system perimeter."
+                    text: "Since you're still a rookie, your first assignment is to open the Jump Chain and head to the Solar System for mandatory pre-training before you become a full Ranger."
                 },
                 {
-                    speaker: 'ELYRAAN',
+                    speaker: 'ELIRON',
                     portrait: '👨‍🚀',
-                    text: "Understood, Commander. Milano-4567 is primed and nav-coordinates are locked to your flight plan."
+                    text: "Thank you, Commander! I won't let you down. My ship is finishing its final checks and my coordinates are locked onto the Solar System gate."
                 },
                 {
                     speaker: 'COMMANDER VANCE',
                     portrait: '🎖️',
-                    text: "Good. Your vessel is a customized Vanguard interceptor. Treat her well, Ranger. Begin your expedition."
+                    text: "Good. Board your Vanguard interceptor, ignite the drive, and jump through the Solara gate. Safe skies out there."
                 },
                 {
-                    speaker: 'ELYRAAN',
+                    speaker: 'ELIRON',
                     portrait: '👨‍🚀',
-                    text: "Roger that, Command. Milano-4567 initiating pre-flight sequence. Engines primed for jump."
+                    text: "Copy that, Commander! Boarding the Milano and starting pre-flight checks now."
                 }
             ],
             onNodeChange: (index, node) => {
@@ -535,12 +537,12 @@ export class Chapter0Scene {
         const conversation = {
             speaker: 'MILANO COMPUTER', portrait: '💻',
             nodes: [
-                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Welcome aboard, Ranger Elyraan. Milano command interface active." },
-                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Initiating pre-flight diagnostics for Jump Chain transit to Destination Delta." },
-                { speaker: 'ELYRAAN', portrait: '👨‍🚀', text: "Computer, report status of engines, shields, and jump drive." },
-                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Engines offline. Shields and weapon arrays require manual arming sequence." },
-                { speaker: 'ELYRAAN', portrait: '👨‍🚀', text: "Initializing ignition and arming systems now." },
-                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Press [ E ] to ignite main engines and [ SPACE ] to arm weapons and shields." }
+                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Welcome aboard, Eliron. Milano command interface is now active." },
+                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Running pre-flight diagnostics for Jump Chain transit to the Solar System pre-training sector." },
+                { speaker: 'ELIRON', portrait: '👨‍🚀', text: "Computer, give me a status check on the engines, shields, and jump drive." },
+                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Engines are offline, and your shields and weapon arrays need manual arming." },
+                { speaker: 'ELIRON', portrait: '👨‍🚀', text: "Alright, starting ignition and arming systems now." },
+                { speaker: 'MILANO COMPUTER', portrait: '💻', text: "Press E to ignite main engines and Space to arm weapons and shields." }
             ],
             onEnd: () => { this._onInteriorDialogueEnd(); }
         };
@@ -1086,12 +1088,18 @@ export class Chapter0Scene {
             this.engine.setDamageEffect(0.3);
 
             if (this.ship && this.ship.mesh) {
+                this.ship.position.set(0, 0, 0);
                 this.ship.mesh.scale.setScalar(1.0);
                 this.ship.mesh.position.set(0, 0, 0);
                 this.ship.velocity.set(0, 0, -35);
                 this.scene.add(this.ship.mesh);
             }
             this.cameraRig.position.copy(this.ship.position);
+            if (this.engine && this.engine.state && this.engine.state.ship) {
+                this.engine.state.ship.hull = 32;
+                this.engine.state.ship.fuel = 22;
+                this.engine.state.ship.heat = 58;
+            }
 
             flash.style.transition = 'opacity 1.5s ease-out';
             flash.style.opacity    = '0';
@@ -1120,15 +1128,27 @@ export class Chapter0Scene {
         this.phase = 'unauthorized';
 
         const conversation = {
-            speaker: 'AURELIA CONTROL', portrait: '⬢',
+            speaker: 'ELIRON', portrait: '👨‍🚀',
             nodes: [
-                { text: "Unidentified vessel, you are not authorized to arrive here." },
-                { text: "Identify yourself and state your reason for entering Aurelia space." },
-                { speaker: 'ELYRAAN', portrait: '👨‍🚀', text: "I'm Elyraan, Space Ranger. I didn't come here intentionally." },
-                { speaker: 'ELYRAAN', portrait: '👨‍🚀', text: "The jump chain malfunctioned and diverted my ship here." },
-                { text: "Understood. Your ship is damaged — you won't be able to leave this system in its current condition." },
-                { text: "I can help you. But nothing comes for free." },
-                { text: "If you want your ship repaired and jump systems restored, you'll have to help us first." }
+                { speaker: 'ELIRON', portrait: '👨‍🚀', text: "Whoa, where am I? This isn't the Solar System at all, and all my long-range comms are dead." },
+                {
+                    speaker: 'ELIRON', portrait: '👨‍🚀',
+                    text: "Sending out an emergency distress signal now. Hello, is anyone out there? Any Space Ranger station, please copy, my ship is badly damaged!",
+                    onShow: (eng) => {
+                        if (eng && eng.audioManager && eng.audioManager.initialized) {
+                            eng.audioManager.playTransmissionStatic(1.8);
+                        }
+                    }
+                },
+                {
+                    speaker: 'FRIDAY [AURELIA SKYPORT AI]', portrait: '💠',
+                    text: "Distress signal picked up. Hold on, you are not supposed to be out here. You just dropped out of a broken Jump Chain into the Aurelia System."
+                },
+                { speaker: 'ELIRON', portrait: '👨‍🚀', text: "Thank goodness someone answered! Who is this? Can you send a rescue team?" },
+                { speaker: 'FRIDAY [AURELIA SKYPORT AI]', portrait: '💠', text: "I am sorry, there are no people here. Aurelia was evacuated and abandoned thirty years ago after heavy rogue attacks." },
+                { speaker: 'FRIDAY [AURELIA SKYPORT AI]', portrait: '💠', text: "Every station out here is decades old, your hull is cracked, and your fuel tank is nearly empty." },
+                { speaker: 'ELIRON', portrait: '👨‍🚀', text: "Abandoned for thirty years? Then how am I going to fix my ship and get out of here?" },
+                { speaker: 'FRIDAY [AURELIA SKYPORT AI]', portrait: '💠', text: "You don't have enough fuel to wander around alone. Follow my beacon to Aurelia Skyport and hook me into your computer so I can help you survive." }
             ],
             onEnd: () => { this._complete(); }
         };

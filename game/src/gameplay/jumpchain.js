@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { MathUtils as MU, UI } from '../core/engine.js';
-import { createMoon } from '../world/space.js';
+import { createMoon } from '../world/space.js?v=20261224-12';
 
 // ── JUMPCHAIN GATE ─────────────────────────────────────────
 

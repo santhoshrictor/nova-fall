@@ -5,16 +5,18 @@
 
 import * as THREE from 'three';
 import { GameEngine, GameState, UI, MathUtils as MU } from './core/engine.js';
-import { ShipController } from './gameplay/ship.js';
-import { AureliaSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js';
-import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js';
-import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite } from './world/world.js';
+import { ShipController } from './gameplay/ship.js?v=20261224-12';
+import { AureliaSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261224-12';
+import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js?v=20261224-12';
+import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite, SolarPowerPlant } from './world/world.js?v=20261224-12';
 import { ScanningSystem, CosmicAtlas, TelescopeSystem } from './gameplay/science.js';
-import { DialogueSystem, StoryManager, Characters } from './story/narrative.js';
+import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261224-12';
 import { AudioManager, MusicSystem, FridayVoice } from './core/audio.js';
 import { SaveSystem, ConsequenceTracker } from './core/systems.js';
-import { Chapter0Scene } from './story/chapter0.js';
+import { Chapter0Scene } from './story/chapter0.js?v=20261224-12';
 import { CombatSystem } from './gameplay/combat.js';
+import { ShipRepair2DMiniGame } from './gameplay/shipRepair2D.js';
+import { SolarPlantMiniGame } from './gameplay/solarPlantMiniGames.js?v=20261224-12';
 
 // ── NAVIGATION SYSTEM ───────────────────────────────────────
 
@@ -96,20 +98,28 @@ class NavigationSystem {
                 return;
             }
             if (mission === '1.2') {
-                this.autoTarget = { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
-                return;
-            }
-            if (mission === '1.3') {
-                const outpostPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.rangerOutpostStation ? this.engine.gameInstance.rangerOutpostStation.getPosition() : (this.engine && this.engine.gameInstance && this.engine.gameInstance.rangerOutpost ? this.engine.gameInstance.rangerOutpost.position : new THREE.Vector3(1600, 40, -1100));
+                const outpostPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.rangerOutpostStation ? this.engine.gameInstance.rangerOutpostStation.getPosition() : (this.engine && this.engine.gameInstance && this.engine.gameInstance.rangerOutpost ? this.engine.gameInstance.rangerOutpost.position : new THREE.Vector3(3810, 40, -2200));
                 this.autoTarget = { name: 'ABANDONED RANGER OUTPOST', pos: outpostPos, type: 'Structure' };
                 return;
             }
-            if (mission === '1.4') {
-                const satPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.relaySatellite ? this.engine.gameInstance.relaySatellite.getPosition() : new THREE.Vector3(2400, 180, 800);
+            if (mission === '1.3') {
+                const satPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.relaySatellite ? this.engine.gameInstance.relaySatellite.getPosition() : new THREE.Vector3(1950, 110, 650);
                 this.autoTarget = { name: 'DRIFTING RELAY SATELLITE', pos: satPos, type: 'Satellite' };
                 return;
             }
-            if (mission === '1.5' || mission === '1.8' || mission === '1.9') {
+            if (mission === '1.4') {
+                const plants = this.engine && this.engine.gameInstance && this.engine.gameInstance.solarPlants;
+                const nextP = plants ? plants.find(p => !p.activated) : null;
+                this.autoTarget = nextP
+                    ? { name: nextP.config.name, pos: nextP.getPosition(), type: 'Solar Power Plant' }
+                    : { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
+                return;
+            }
+            if (mission === '1.5' || mission === '1.6') {
+                this.autoTarget = { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
+                return;
+            }
+            if (mission === '1.7' || mission === '1.8' || mission === '1.9') {
                 this.autoTarget = { name: 'GATE AX-7', pos: gatePos, type: 'Jump Chain' };
                 return;
             }
@@ -187,8 +197,10 @@ class NovaFallGame {
 
         // Attach to engine for cross-module access
         this.engine.game = this;
+        this.engine.gameInstance = this;
         this.engine.audioManager = this.audioManager;
         this.engine.musicSystem = this.musicSystem;
+        this.engine.dialogueSystem = this.dialogueSystem;
         this.engine.storyManager = this.storyManager;
         this.engine.navSystem = this.navSystem;
 
@@ -388,8 +400,9 @@ class NovaFallGame {
             }
             if (e.code === 'KeyY' || e.key === 'y' || e.key === 'Y') {
                 if (this.satellitePilotingActive && this.relaySatellite) {
+                    const slotRadius = this.relaySatellite.slotRadius || 24.0;
                     const dist = this.relaySatellite.group.position.distanceTo(this.relaySatellite.targetSlot);
-                    if (dist < 22.0) {
+                    if (dist <= slotRadius) {
                         this._energizeSatellite();
                     }
                 }
@@ -528,11 +541,15 @@ class NovaFallGame {
         this.engine.gameInstance = this;
         this.engine.state.chapter = 1;
         this.engine.state.mission = '1.1';
+        this.engine.state.mapUnlocked = false;
         this.engine.gameInstance = this;
 
-        // Ensure Minimap Radar stays permanently visible on screen
+        // Keep Minimap Radar & Star Map locked until Observatory system scan (Mission 1.4)
         const minimap = document.getElementById('hud-minimap');
-        if (minimap) minimap.style.display = 'flex';
+        if (minimap) {
+            minimap.style.display = 'none';
+            minimap.classList.remove('visible');
+        }
 
         // Initialize Deep-Space Telescope System
         this.telescopeSystem = new TelescopeSystem(this.engine);
@@ -543,7 +560,7 @@ class NovaFallGame {
         this.spaceScene = scene;
         scene.background = new THREE.Color(0x040814);
         scene.fog = null;
-        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 100000);
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 180000);
 
         // Setup Space Flight mode systems
         this.engine.input.setMode('flight');
@@ -578,8 +595,8 @@ class NovaFallGame {
         moon.position.set(-15000, 5000, -25000);
         scene.add(moon);
 
-        // Add orbit lines
-        const orbitRadii = [1500, 2800, 4500];
+        // Add orbit lines matching Sun-cleared <=40s-hop solar system
+        const orbitRadii = [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400];
         orbitRadii.forEach(r => {
             scene.add(createOrbitLine(r));
         });
@@ -592,11 +609,11 @@ class NovaFallGame {
         const fillLight = new THREE.PointLight(0xcce6ff, 0.8, 25);
         this.ship.mesh.add(fillLight);
 
-        // Update ship state
-        this.engine.state.ship.hull = 55;
-        this.engine.state.ship.fuel = 45;
-        this.engine.state.ship.heat = 20;
-        this.engine.state.ship.power = 70;
+        // Update ship state (arrives damaged & low on fuel from Jump Chain malfunction)
+        this.engine.state.ship.hull = 35;
+        this.engine.state.ship.fuel = 28;
+        this.engine.state.ship.heat = 25;
+        this.engine.state.ship.power = 60;
         this.engine.state.ship.modules.engines.health = 65;
         this.engine.state.ship.modules.engines.online = true;
         this.engine.state.ship.modules.reactor.health = 60;
@@ -610,22 +627,22 @@ class NovaFallGame {
         this.engine.state.ship.modules.communications.health = 55;
         this.engine.state.ship.modules.communications.online = true;
 
-        // Position Skyport in front and slightly above Tempest, clear of its rings
+        // Position Skyport clear of Tempest rings at orbit 10,200
         const tempest = this.aureliaSystem.getBodyByName('Tempest');
         const tempestPos = tempest.getPosition();
-        const skyportPos = tempestPos.clone().add(new THREE.Vector3(120, 80, 260));
+        const skyportPos = tempestPos.clone().add(new THREE.Vector3(280, 110, 420));
         this.skyport = new AureliaSkyport(scene, skyportPos);
         this.skyport.interactable = true;
 
-        // Spawn Milano ship facing Skyport with Tempest framing the background
-        this.ship.position.copy(skyportPos).add(new THREE.Vector3(0, 15, 85));
+        // Spawn Milano ship facing Skyport landing pad with Tempest framing the background
+        this.ship.position.copy(skyportPos).add(new THREE.Vector3(0, 32, 220));
 
-        // Orbit 3: Create Observatory (damaged base) at radius 2,400, angle 285°
-        const obsPos = new THREE.Vector3(621, 30, -2318);
+        // Observatory (clear of Sun at r ~ 6,100m; <=35s flight from anywhere in sector)
+        const obsPos = new THREE.Vector3(3200, 90, 5200);
         this.observatory = new Observatory(scene, obsPos);
 
-        // Orbit 5: Create Abandoned Ranger Outpost in Asteroid Belt at radius 4,400, angle 330°
-        const outpostPos = new THREE.Vector3(3810, 40, -2200);
+        // Abandoned Ranger Outpost (~8,300m from Skyport -> ~34s boost)
+        const outpostPos = new THREE.Vector3(-2800, 90, 900);
         this.rangerOutpostStation = new RangerOutpostStation(scene, outpostPos);
         this.rangerOutpost = this.rangerOutpostStation.group;
         
@@ -633,18 +650,49 @@ class NovaFallGame {
         outpostMarker.position.copy(outpostPos);
         scene.add(outpostMarker);
 
-        // Orbit 6: Create Communication Relay Satellite at coordinates (1950, 110, 650) (Mission 1.4)
-        const satPos = new THREE.Vector3(1950, 110, 650);
+        // Relay Satellite (~7,520m from Ranger Outpost -> ~31s boost)
+        const satPos = new THREE.Vector3(4100, 110, -2100);
         this.relaySatellite = new CommunicationRelaySatellite(scene, satPos);
         const satMarker = createWaypointMarker(0x00e5ff);
         satMarker.position.copy(satPos);
         scene.add(satMarker);
 
-        // Orbit 7: Create disabled Jumpchain gate at radius 6,000, angle 215°
-        const gatePos = new THREE.Vector3(-4915, 20, -3442);
+        // Orbit 0 (Radius 4,200 around Sun — safely clear of thermal hazard + NavGlideRings detour safely outside r=2,750):
+        // 3 Blender-modeled Dyson Solar Power Plants (Alpha, Beta, Gamma)
+        const solarOrbitR = 4200;
+        const solarConfigs = [
+            { id: 'alpha', name: 'SOLAR POWER PLANT ALPHA', angle: -Math.PI * 0.35, miniGameType: 'mirrors' },
+            { id: 'beta',  name: 'SOLAR POWER PLANT BETA',  angle:  Math.PI * 0.32, miniGameType: 'frequency' },
+            { id: 'gamma', name: 'SOLAR POWER PLANT GAMMA', angle:  Math.PI * 0.98, miniGameType: 'circuit' }
+        ];
+        this.solarPlants = solarConfigs.map(cfg => {
+            const pPos = new THREE.Vector3(Math.cos(cfg.angle) * solarOrbitR, 40, Math.sin(cfg.angle) * solarOrbitR);
+            const plant = new SolarPowerPlant(scene, pPos, cfg);
+            const mk = createWaypointMarker(0xffaa00);
+            mk.position.copy(pPos);
+            scene.add(mk);
+            return plant;
+        });
+        this._solarActivationOrder = [];
+        this._dysonBeamsGroup = null;
+
+        // Power Relay Jump Gate RX-7 (powered directly by the Dyson triangle surge cutscene!)
+        const rx7Pos = new THREE.Vector3(-6200, 80, 6200);
+        this.gateRX7 = new JumpchainGate(scene, rx7Pos, {
+            name: 'Power Relay Gate RX-7',
+            radius: 38,
+            state: 'discovered'
+        });
+        this.gateRX7Activated = false;
+        const rx7Marker = createWaypointMarker(0xffaa00);
+        rx7Marker.position.copy(rx7Pos);
+        scene.add(rx7Marker);
+
+        // Exit Jumpchain Gate AX-7 (~9,300m from Observatory -> ~38s boost)
+        const gatePos = new THREE.Vector3(8400, 60, -3200);
         this.disabledGate = new JumpchainGate(scene, gatePos, {
             name: 'Disabled Gate AX-7',
-            radius: 28,
+            radius: 34,
             state: 'dormant'
         });
 
@@ -663,50 +711,77 @@ class NovaFallGame {
         // Register skyport docking
         this.interactionSystem.register(this.skyport, {
             name: 'Aurelia Skyport',
-            action: 'Dock',
+            action: 'Land & Dock',
             key: 'E',
-            range: 250,
+            range: 300,
             callback: () => this._dockAtSkyport()
         });
 
-        // Register observatory docking
+        // Register observatory docking (Mission 1.6 — after Gate RX-7 restores sector power)
         this.interactionSystem.register(this.observatory, {
             name: 'The Observatory',
-            action: 'Dock',
+            action: 'Land & Dock',
             key: 'E',
-            range: this.observatory.dockingRange || 160,
+            range: this.observatory.dockingRange || 220,
+            condition: () => this.engine.state.chapter === 1 && (this.engine.state.mission === '1.6' || this.engine.state.mapUnlocked),
             callback: () => this._dockAtObservatory()
         });
 
-        // Register Ranger Outpost docking & scavenge (Mission 1.3)
+        // Register Power Relay Gate RX-7 activation (no oneShot so accidental exit never locks out [E])
+        this.interactionSystem.register(this.gateRX7, {
+            name: 'Power Relay Gate RX-7',
+            action: 'Synchronize Sector Power Grid',
+            key: 'E',
+            range: 150,
+            oneShot: false,
+            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.5' && !this.gateRX7Activated,
+            callback: () => this._activateGateRX7()
+        });
+
+        // Register all 3 Dyson Solar Power Plants (no oneShot — exiting mid-game still lets you re-enter via [E])
+        if (this.solarPlants) {
+            this.solarPlants.forEach(plant => {
+                this.interactionSystem.register(plant, {
+                    name: plant.config.name,
+                    action: 'Calibrate & Power On Collector',
+                    key: 'E',
+                    range: 150,
+                    oneShot: false,
+                    condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.4' && !plant.activated,
+                    callback: () => this._openSolarPlantMiniGame(plant)
+                });
+            });
+        }
+
+        // Register Ranger Outpost docking & 2D interior repair (Mission 1.2)
         this.interactionSystem.register(this.rangerOutpostStation, {
             name: 'Abandoned Ranger Outpost',
-            action: 'Dock & Scavenge',
+            action: 'Land & Repair Ship',
             key: 'E',
-            range: this.rangerOutpostStation.dockingRange || 140,
-            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.3',
+            range: this.rangerOutpostStation.dockingRange || 240,
+            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.2',
             callback: () => this._dockAtRangerOutpost()
         });
 
-        // Register gate interaction (one-shot for Gate investigation)
+        // Register exit Gate AX-7 activation (Mission 1.7 — Chapter 1 finale jump)
         this.interactionSystem.register(this.disabledGate, {
-            name: 'Disabled Gate AX-7',
-            action: 'Investigate',
+            name: 'Jump Gate AX-7',
+            action: 'Engage Jump Chain to Chapter 2',
             key: 'E',
-            range: 60,
+            range: 150,
             oneShot: true,
-            condition: () => this.engine.state.chapter === 1 && (this.engine.state.mission === '1.9' || this.engine.state.mission === '1.8' || this.engine.state.choices.accepted_gate_mission),
-            callback: () => this._investigateGate()
+            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.7',
+            callback: () => this._initiateGateJump()
         });
 
-        // Register satellite [E] ENGAGE REMOTE PILOT LINK (Mission 1.4)
+        // Register satellite [E] ENGAGE REMOTE PILOT LINK (Mission 1.3)
         this.interactionSystem.register(this.relaySatellite, {
             name: 'Drifting Relay Satellite',
             action: 'Engage Remote Pilot Link',
             key: 'E',
             range: 180,
             oneShot: true,
-            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.4' && !this.satellitePilotingActive && !(this.relaySatellite && this.relaySatellite.energized),
+            condition: () => this.engine.state.chapter === 1 && this.engine.state.mission === '1.3' && !this.satellitePilotingActive && !(this.relaySatellite && this.relaySatellite.energized),
             callback: () => this._startSatelliteRemotePiloting()
         });
 
@@ -919,27 +994,111 @@ class NovaFallGame {
         const distKm = skyportPos.distanceTo(this.ship.getPosition()) / 1000;
         UI.updateMissionTracker(
             'MISSION 1.1',
-            'Dock at Aurelia Skyport to investigate the station core',
+            'Dock at Aurelia Skyport to integrate FRIDAY AI',
             'AURELIA SKYPORT',
             distKm,
             'MISSION'
         );
 
+        // Balanced flight enabled right away (thruster imbalance wobble removed per user request)
+        if (this.ship) {
+            this.ship.thrusterImbalance = false;
+            this.ship.enterCockpitView(true);
+        }
+
         // Initial notifications
         setTimeout(() => {
-            UI.notify('MISSION 1.1', 'Dock at Aurelia Skyport to investigate the station core', 'info', 5000);
-        }, 1500);
+            UI.notify('MISSION 1.1', 'Dock at Aurelia Skyport to integrate FRIDAY AI', 'info', 5000);
+        }, 1200);
         setTimeout(() => {
-            UI.notify('NAVIGATION', 'Target locked: AURELIA SKYPORT (Approaching Tempest)', 'info', 4000);
-        }, 3500);
+            UI.notify('FLIGHT SYSTEMS', 'Press [R] anytime to toggle Cockpit / 3rd-Person View.', 'info', 4500);
+        }, 3200);
         setTimeout(() => {
-            UI.showConsequence('Click to capture mouse. WASD to fly. Approach Skyport docking port [E].');
-        }, 5500);
+            UI.showConsequence('Click mouse to steer. WASD to fly, SHIFT to boost, [R] Cockpit View. Dock at Skyport [E].');
+        }, 5200);
+    }
+
+    _landShipAtStation(station, label, onLanded) {
+        if (!this.ship || this.ship.docked || this._landingSequence) return;
+        const padPos = station && typeof station.getLandingPadWorldPos === 'function'
+            ? station.getLandingPadWorldPos()
+            : (station ? station.getDockingPosition() : this.ship.getPosition());
+        const approachPos = station && typeof station.getLandingApproachWorldPos === 'function'
+            ? station.getLandingApproachWorldPos()
+            : padPos.clone().add(new THREE.Vector3(0, 22, 45));
+
+        this.ship._inputLocked = true;
+        this.ship.velocity.set(0, 0, 0);
+        this.engine.input.setMode('ui');
+        this.engine.input.exitPointerLock();
+        UI.hide('controls-hint');
+        UI.hidePrompt();
+        UI.notify('AUTO-LANDING', label || 'Aligning thrusters to landing pad...', 'info', 2000);
+
+        this._landingSequence = {
+            station,
+            startPos: this.ship.position.clone(),
+            startQuat: this.ship.quaternion.clone(),
+            approachPos,
+            padPos,
+            elapsed: 0,
+            duration: 1.9,
+            onLanded
+        };
     }
 
     _updateSpaceFlight(dt, engine) {
         if (this.telescopeActive) {
             this._updateTelescope(dt);
+        }
+        if (this._landingSequence && this.ship) {
+            const seq = this._landingSequence;
+            seq.elapsed += dt;
+            const rawT = Math.min(1.0, seq.elapsed / seq.duration);
+            const t = rawT * rawT * (3 - 2 * rawT);
+
+            const targetPad = seq.station && typeof seq.station.getLandingPadWorldPos === 'function'
+                ? seq.station.getLandingPadWorldPos()
+                : seq.padPos;
+            const targetApproach = seq.station && typeof seq.station.getLandingApproachWorldPos === 'function'
+                ? seq.station.getLandingApproachWorldPos()
+                : seq.approachPos;
+
+            // Two-stage smooth curve: start -> approachPos -> landing pad
+            if (t < 0.55) {
+                const k = t / 0.55;
+                this.ship.position.lerpVectors(seq.startPos, targetApproach, k);
+            } else {
+                const k = (t - 0.55) / 0.45;
+                this.ship.position.lerpVectors(targetApproach, targetPad, k);
+            }
+
+            // Orient nose toward station pad / level upright
+            const lookMat = new THREE.Matrix4().lookAt(this.ship.position, targetPad, new THREE.Vector3(0, 1, 0));
+            const targetQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+            this.ship.quaternion.slerp(targetQuat, Math.min(1, dt * 5.0));
+
+            this.ship.thrusting = rawT < 0.88;
+            this.ship.boosting = false;
+            this.ship._updateMesh();
+            if (this.ship._updateTrails) this.ship._updateTrails(dt);
+            if (this.ship._updateCamera) this.ship._updateCamera(dt, engine.camera, engine.input);
+            if (this.audioManager && this.audioManager.initialized) {
+                this.audioManager.setEngineThrust(rawT < 0.88 ? 0.38 : 0.06, false);
+            }
+
+            if (rawT >= 1.0) {
+                this.ship.thrusting = false;
+                this.ship._inputLocked = false;
+                if (this.audioManager && this.audioManager.initialized) {
+                    this.audioManager.playDockingSound();
+                }
+                this.ship.dock();
+                const cb = seq.onLanded;
+                this._landingSequence = null;
+                if (cb) cb();
+            }
+            return;
         }
         if (this.observatory && !this.ship.docked) {
             const obsPos = this.observatory.getPosition();
@@ -969,61 +1128,115 @@ class NovaFallGame {
                 this.combatSystem.update(dt);
             }
 
-            // --- Collisions ---
-            this.ship.checkCollision(new THREE.Vector3(0, 0, 0), 450); // Aurelia Star
+            // --- Collisions (Solid Planets, Stations, Solar Plants, Gates, Satellite, Asteroids/Debris) ---
+            this.ship.checkCollision(new THREE.Vector3(0, 0, 0), 840); // Enlarged 2x Aurelia Star core
             if (this.aureliaSystem) {
                 const bodies = this.aureliaSystem.getAllBodies();
                 bodies.forEach(body => {
-                    this.ship.checkCollision(body.getPosition(), body.getRadius());
+                    this.ship.checkCollision(body.getPosition(), body.getRadius(), 14, false);
+                });
+                // Asteroid belt & mid-system meteor clusters collisions (fast squared-distance prefilter, zero GC)
+                for (const belt of [this.aureliaSystem.asteroidBelt, this.aureliaSystem.midMeteors]) {
+                    if (belt && belt.children && belt.children.length > 0) {
+                        if (!this._astTmpVec) this._astTmpVec = new THREE.Vector3();
+                        const shipP = this.ship.position;
+                        for (let i = 0; i < belt.children.length; i++) {
+                            const ast = belt.children[i];
+                            ast.getWorldPosition(this._astTmpVec);
+                            if (shipP.distanceToSquared(this._astTmpVec) < 2200) {
+                                const astRad = (ast.userData && ast.userData.collisionRadius) || 10;
+                                if (this.ship.checkCollision(this._astTmpVec, astRad, 10, false)) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (this.skyport) {
+                this.ship.checkCollision(this.skyport.getPosition(), 38, 10, true);
+            }
+            if (this.observatory) {
+                this.ship.checkCollision(this.observatory.getPosition(), 38, 10, true);
+            }
+            if (this.rangerOutpostStation) {
+                this.ship.checkCollision(this.rangerOutpostStation.getPosition(), 46, 10, true);
+            }
+            if (this.solarPlants) {
+                this.solarPlants.forEach(plant => {
+                    this.ship.checkCollision(plant.getPosition(), 44, 10, true);
                 });
             }
-            // Check collision against Aurelia Skyport core only when very close
-            if (this.skyport) {
-                // Radius reduced from 110 to 28 so player can fly close to docking rings
-                this.ship.checkCollision(this.skyport.getPosition(), 28, 10, true);
+            if (this.relaySatellite && !this.satellitePilotingActive) {
+                this.ship.checkCollision(this.relaySatellite.getPosition(), 16, 8, false);
+            }
+            if (this.gateRX7 && !this.gateRX7Activated) {
+                this.ship.checkCollision(this.gateRX7.getPosition(), 16, 10, false);
+            }
+            if (this.disabledGate && this.disabledGate.state !== 'active') {
+                this.ship.checkCollision(this.disabledGate.getPosition(), 16, 10, false);
             }
 
             // --- Space Environment Hazards ---
             const shipPos = this.ship.getPosition();
 
-            // 1. Solar Proximity Hazard (Aurelia Sun at barycenter 0, 0, 0)
+            // 1. Solar Proximity Hazard (tight inside r < 1,180 so inner planetary/solar collector chords never clip hazard zone)
             const distToSun = shipPos.length();
-            if (distToSun < 2400) {
-                // Warning Zone (< 2,400m)
-                const sunHazardIntensity = THREE.MathUtils.clamp((2400 - distToSun) / (2400 - 950), 0, 1);
-                const coolingFactor = (this.engine.state.ship.powerRouting && this.engine.state.ship.powerRouting.cooling) || 1.0;
-                const solarHeatRate = (18.0 + sunHazardIntensity * 40.0) / coolingFactor;
-                this.engine.state.ship.heat = MU.clamp(this.engine.state.ship.heat + solarHeatRate * dt, 0, 100);
+            const dmgOverlay = document.getElementById('damage-overlay');
+            if (distToSun < 1180) {
+                this._solarInDanger = true;
+                UI.showWarning('⚠ STELLAR PROXIMITY WARNING — RADIATION INCREASING');
+                this.engine.state.ship.heat = MU.clamp(this.engine.state.ship.heat + dt * 6, 0, 100);
 
-                const now = performance.now();
-                if (!this._lastSunWarningTime || now - this._lastSunWarningTime > 7000) {
-                    this._lastSunWarningTime = now;
-                    UI.notify('SOLAR HAZARD', 'CRITICAL: Approaching solar corona. Extreme thermal radiation detected. Turn back!', 'danger', 4500);
-                    if (this.audioManager && this.audioManager.initialized) {
-                        if (typeof this.audioManager.playDamageAlarm === 'function') {
-                            this.audioManager.playDamageAlarm();
-                        } else if (typeof this.audioManager.playAlarm === 'function') {
-                            this.audioManager.playAlarm(2.5);
-                        }
-                    }
-                    if ('speechSynthesis' in window) {
-                        try {
-                            window.speechSynthesis.cancel();
-                            const utter = new SpeechSynthesisUtterance("CRITICAL: Approaching solar corona. Extreme thermal radiation detected. Turn back!");
-                            utter.rate = 1.1;
-                            utter.pitch = 1.0;
-                            window.speechSynthesis.speak(utter);
-                        } catch (e) {}
+                if (!this._solarWarningSpoken) {
+                    this._solarWarningSpoken = true;
+                    UI.notify('SOLAR PROXIMITY', 'Extreme stellar radiation ahead! Turn back from the star.', 'warning', 3500);
+                    FridayVoice.speak("Warning: extreme solar radiation ahead! Pull away from the star immediately.");
+                    if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+                        this.audioManager.playAlert(1.2);
                     }
                 }
+                if (dmgOverlay) {
+                    const pulse = (Math.sin(performance.now() * 0.008) + 1) * 0.5;
+                    dmgOverlay.style.opacity = (0.16 + pulse * 0.30).toFixed(2);
+                    dmgOverlay.classList.add('active');
+                }
 
-                // Severe Hull Melting & Catastrophic Incineration (< 950m)
-                if (distToSun < 950 && !this._shipExploded) {
-                    this.engine.state.ship.heat = 100;
-                    this.engine.state.ship.hull = Math.max(0, this.engine.state.ship.hull - dt * 80.0);
-                    if (this.engine.state.ship.hull <= 0) {
-                        this._triggerSolarDeath();
+                // Critical thermal meltdown -> instant emergency respawn at safe orbit & reset alerts
+                if (distToSun < 920 && !this._solarRespawning) {
+                    this._solarRespawning = true;
+                    this.engine.flashDamage();
+                    UI.notify('THERMAL OVERLOAD', 'Emergency warp jump to safe solar orbit!', 'danger', 3500);
+                    const outDir = distToSun > 1 ? shipPos.clone().normalize() : new THREE.Vector3(0, 0, 1);
+                    const safePos = outDir.clone().multiplyScalar(2400);
+                    safePos.y = 40;
+                    const lookOut = new THREE.Matrix4().lookAt(safePos, safePos.clone().add(outDir), new THREE.Vector3(0, 1, 0));
+                    const safeQuat = new THREE.Quaternion().setFromRotationMatrix(lookOut);
+                    this.ship.teleportTo(safePos, safeQuat);
+                    this.engine.state.ship.heat = 20;
+                    this.engine.state.ship.hull = Math.max(this.engine.state.ship.hull, 40);
+
+                    // Clear alerts cleanly after respawn
+                    UI.hideWarning();
+                    if (dmgOverlay) {
+                        dmgOverlay.style.opacity = '';
+                        dmgOverlay.classList.remove('active');
                     }
+                    this._solarInDanger = false;
+                    this._solarWarningSpoken = false;
+                    this._solarRespawning = false;
+                }
+            } else {
+                if (this._solarInDanger && distToSun >= 1280) {
+                    UI.hideWarning();
+                    if (dmgOverlay && this.engine.state.ship.hull > 25) {
+                        dmgOverlay.style.opacity = '';
+                        dmgOverlay.classList.remove('active');
+                    }
+                    this._solarInDanger = false;
+                }
+                if (distToSun > 1450) {
+                    this._solarWarningSpoken = false;
                 }
             }
 
@@ -1054,28 +1267,70 @@ class NovaFallGame {
                 }
             }
 
-            // 3. Deep Cold Ice Giant (Frost) Hazard (< 280m)
-            if (this.aureliaSystem && this.aureliaSystem.frost) {
-                const distToFrost = shipPos.distanceTo(this.aureliaSystem.frost.getPosition());
+            // 3. Deep Cold Ice Giants (Frost < 280m, Cryon < 300m): frost icing slowdown + Cryon heat-vent cooling
+            if (this.aureliaSystem) {
                 const frostVignette = this._getOrCreateFrostVignette();
-                if (distToFrost < 280) {
-                    // Freezes engine thrusters, reducing maximum speed by 60%
+                const frostPos = this.aureliaSystem.frost ? this.aureliaSystem.frost.getPosition() : null;
+                const cryonPos = this.aureliaSystem.cryon ? this.aureliaSystem.cryon.getPosition() : null;
+                const distToFrost = frostPos ? shipPos.distanceTo(frostPos) : Infinity;
+                const distToCryon = cryonPos ? shipPos.distanceTo(cryonPos) : Infinity;
+                const inCryo = (distToFrost < 280) || (distToCryon < 300);
+
+                if (inCryo) {
                     this.ship.frostSlowdown = true;
-                    const frostRatio = THREE.MathUtils.clamp((280 - distToFrost) / 200, 0.2, 1.0);
+                    const ratioF = distToFrost < 280 ? (280 - distToFrost) / 200 : 0;
+                    const ratioC = distToCryon < 300 ? (300 - distToCryon) / 220 : 0;
+                    const frostRatio = THREE.MathUtils.clamp(Math.max(ratioF, ratioC), 0.2, 1.0);
                     if (frostVignette) {
                         frostVignette.style.opacity = (0.35 + frostRatio * 0.55).toFixed(2);
+                    }
+                    if (distToCryon < 300) {
+                        // Cryon super-cold methane exosphere rapidly vents reactor overheat
+                        this.engine.state.ship.heat = Math.max(0, this.engine.state.ship.heat - 18.0 * dt);
                     }
 
                     const now = performance.now();
                     if (!this._lastFrostWarn || now - this._lastFrostWarn > 6000) {
                         this._lastFrostWarn = now;
-                        UI.notify('CRYOGENIC HAZARD', 'FROST ATMOSPHERE DETECTED: Thrusters glaciated (-60% Max Speed)', 'warning', 4000);
+                        const label = distToCryon < 300
+                            ? 'CRYON EXOSPHERE: Reactor cooling -18/s | Thruster icing (-60% Speed)'
+                            : 'FROST ATMOSPHERE DETECTED: Thrusters glaciated (-60% Max Speed)';
+                        UI.notify('CRYOGENIC HAZARD', label, 'warning', 4000);
                     }
                 } else {
                     this.ship.frostSlowdown = false;
                     if (frostVignette && parseFloat(frostVignette.style.opacity) > 0) {
                         const curOp = parseFloat(frostVignette.style.opacity);
                         frostVignette.style.opacity = Math.max(0, curOp - dt * 1.5).toFixed(2);
+                    }
+                }
+
+                // 4. High-Gravity Ringed Terrestrial (Rubicon < 320m): gravitational well pull
+                if (this.aureliaSystem.rubicon) {
+                    const rubPos = this.aureliaSystem.rubicon.getPosition();
+                    const toRub = rubPos.clone().sub(shipPos);
+                    const distToRub = toRub.length();
+                    if (distToRub > 60 && distToRub < 320) {
+                        const pullStrength = 42.0 * (1.0 - distToRub / 320.0);
+                        this.ship.velocity.addScaledVector(toRub.normalize(), pullStrength * dt);
+                        const now = performance.now();
+                        if (!this._lastRubWarn || now - this._lastRubWarn > 6000) {
+                            this._lastRubWarn = now;
+                            UI.notify('GRAVITY WELL (1.85g)', 'RUBICON GRAVITY PULL DETECTED — Use [SHIFT] thrust to break orbit!', 'warning', 3800);
+                        }
+                    }
+                }
+
+                // 5. Temperate Magnetosphere (Moridia < 240m): shield stabilization +3.5/s
+                if (this.aureliaSystem.moridia) {
+                    const distToMoridia = shipPos.distanceTo(this.aureliaSystem.moridia.getPosition());
+                    if (distToMoridia < 240 && this.engine.state.ship.shields < 100) {
+                        this.engine.state.ship.shields = Math.min(100, this.engine.state.ship.shields + 3.5 * dt);
+                        const now = performance.now();
+                        if (!this._lastMoridiaNote || now - this._lastMoridiaNote > 7000) {
+                            this._lastMoridiaNote = now;
+                            UI.notify('MORIDIA MAGNETOSPHERE', 'Geomagnetic field deflecting solar wind — Shields stabilizing (+3.5/s)', 'info', 3500);
+                        }
                     }
                 }
             }
@@ -1099,38 +1354,59 @@ class NovaFallGame {
         // Update Navigation System, Mission Tracker HUD, and Alerts
         if (this.ship && !this.ship.docked) {
             const shipPos = this.ship.getPosition();
+            const originPos = (this.satellitePilotingActive && this.relaySatellite)
+                ? this.relaySatellite.getPosition()
+                : shipPos;
 
             // Navigation update
-            this.navSystem.update(shipPos);
+            this.navSystem.update(originPos);
             const activeTarget = this.navSystem.getActiveTarget();
-            const distKm = this.navSystem.getDistanceKm(shipPos);
+            const distKm = this.navSystem.getDistanceKm(originPos);
             const navType = this.navSystem.getNavigationType();
 
             // Left-side Mission Tracker
             let missionTitle = 'MISSION 1.1';
-            let objText = 'Dock at Aurelia Skyport to investigate the station core';
+            let objText = 'Dock at Aurelia Skyport to integrate FRIDAY AI';
             let defaultDest = 'AURELIA SKYPORT';
 
             const curMission = this.engine.state.mission || '1.1';
-            if (curMission === '1.5') {
-                missionTitle = 'MISSION 1.5';
-                objText = 'Navigate to Jump Gate AX-7 and transit to Solara';
+            if (curMission === '1.7') {
+                missionTitle = 'MISSION 1.7';
+                objText = 'Use Star Map [M] to reach Jump Gate AX-7 & exit Aurelia';
                 defaultDest = 'GATE AX-7';
+            } else if (curMission === '1.6') {
+                missionTitle = 'MISSION 1.6';
+                objText = 'Dock at The Observatory & scan Aurelia system to unlock Star Map';
+                defaultDest = 'THE OBSERVATORY';
+            } else if (curMission === '1.5') {
+                missionTitle = 'MISSION 1.5';
+                objText = 'Fly to Power Relay Gate RX-7 & restore Aurelia sector power';
+                defaultDest = 'GATE RX-7';
             } else if (curMission === '1.4') {
                 missionTitle = 'MISSION 1.4';
-                objText = 'Align Drifting Relay Satellite and restore station communications';
-                defaultDest = 'DRIFTING RELAY SATELLITE';
-            } else if (curMission === '1.3' || (this.engine.state.dialogueFlags && this.engine.state.dialogueFlags.telescopeScanned)) {
+                const activeCount = this.solarPlants ? this.solarPlants.filter(p => p.activated).length : 0;
+                const nextPlant = this.solarPlants ? this.solarPlants.find(p => !p.activated) : null;
+                objText = `Activate Dyson Solar Power Plants (${activeCount}/3)`;
+                defaultDest = nextPlant ? nextPlant.config.name : 'GATE RX-7';
+                if (nextPlant && this.navSystem && this.navSystem.autoTarget) {
+                    this.navSystem.autoTarget = { name: nextPlant.config.name, pos: nextPlant.getPosition(), type: 'Solar Power Plant' };
+                }
+            } else if (curMission === '1.3') {
                 missionTitle = 'MISSION 1.3';
-                objText = 'Travel to Abandoned Ranger Outpost to scavenge fuel & boost thrusters';
-                defaultDest = 'ABANDONED RANGER OUTPOST';
-            } else if (curMission === '1.2' || (this.engine.state.dialogueFlags && this.engine.state.dialogueFlags.fridayIntegrated)) {
+                if (this.satellitePilotingActive) {
+                    objText = 'Fly Relay Satellite into cyan orbit ring and press [E]';
+                    defaultDest = 'SATELLITE ORBIT TARGET';
+                } else {
+                    objText = 'Locate Drifted Relay Satellite and pilot it back into orbit';
+                    defaultDest = 'DRIFTING RELAY SATELLITE';
+                }
+            } else if (curMission === '1.2') {
                 missionTitle = 'MISSION 1.2';
-                objText = 'Plot trajectory to The Observatory and recover sector star-charts';
-                defaultDest = 'THE OBSERVATORY';
+                objText = 'Fly to Abandoned Ranger Outpost to repair your ship & refill fuel';
+                defaultDest = 'ABANDONED RANGER OUTPOST';
             } else {
                 missionTitle = 'MISSION 1.1';
-                objText = 'Dock at Aurelia Skyport to investigate the station core';
+                objText = 'Dock at Aurelia Skyport to integrate FRIDAY AI';
                 defaultDest = 'AURELIA SKYPORT';
             }
 
@@ -1141,7 +1417,7 @@ class NovaFallGame {
 
             // Heat Alerts
             const heat = this.engine.state.ship.heat;
-            const boostLocked = this.ship.controller && this.ship.controller.boostLocked;
+            const boostLocked = this.ship && this.ship.boostLocked;
             if (boostLocked) {
                 UI.showHeatAlert('locked');
             } else if (heat >= 75) {
@@ -1188,11 +1464,11 @@ class NovaFallGame {
         // Update ranger outpost
         if (this.rangerOutpostStation) this.rangerOutpostStation.update(dt);
 
-        // Update relay satellite
+        // Update gates, Dyson solar power plants & relay satellite
         if (this.relaySatellite) this.relaySatellite.update(dt);
         if (this.satellitePilotingActive) this._updateSatelliteRemotePiloting(dt);
-
-        // Update disabled gate
+        if (this.solarPlants) this.solarPlants.forEach(p => p.update(dt));
+        if (this.gateRX7) this.gateRX7.update(dt);
         if (this.disabledGate) this.disabledGate.update(dt);
 
         // ── Chapter 1 POI Animations & Progression ───────────
@@ -1205,8 +1481,9 @@ class NovaFallGame {
             this.interactionSystem.update(dt, this.ship.getPosition(), engine.camera);
         }
 
-        // Update scanning (Spacecraft Long-Range Sensor Scan & Celestial Targeting)
-        if (engine.input.isPressed('KeyF') && !this.dialogueSystem.isActive()) {
+        // Update scanning (Spacecraft Long-Range Sensor Scan — disabled while docked or in Telescope mode so [F] never clashes!)
+        if (!this.telescopeActive && !(this.telescopeSystem && this.telescopeSystem.isOpen) && !(this.ship && this.ship.docked)
+            && engine.input.isPressed('KeyF') && !this.dialogueSystem.isActive()) {
             if (this.scanningSystem.isScanning()) {
                 this.scanningSystem.cancelScan();
             } else if (this.ship) {
@@ -1216,7 +1493,7 @@ class NovaFallGame {
         this.scanningSystem.update(dt, this.ship ? this.ship.getPosition() : null);
 
         // AI Historical Lore Analysis while flying the spaceship [ I ] key
-        if (engine.input.isPressed('KeyI') && !this.dialogueSystem.isActive()) {
+        if (!this.telescopeActive && !(this.ship && this.ship.docked) && engine.input.isPressed('KeyI') && !this.dialogueSystem.isActive()) {
             const lorePanel = document.getElementById('helix-lore-panel');
             if (lorePanel) {
                 FridayVoice.stop();
@@ -1226,15 +1503,10 @@ class NovaFallGame {
             }
         }
 
-        // Full-Screen System Map toggle (M key)
+        // Full-Screen System Map toggle (M key) — locked until Observatory scan in Mission 1.4
         if (engine.input.isPressed('KeyM') && !this.dialogueSystem.isActive()) {
-            // Permanently retain mapUnlocked once Mission 1.2 or AI integration begins
-            if (this.engine.state.mission >= '1.2' || this.engine.state.mission === '2' || this.engine.state.mission === '1.3' || this.engine.state.mission === '3' || (this.engine.state.dialogueFlags && this.engine.state.dialogueFlags.fridayIntegrated)) {
-                this.engine.state.mapUnlocked = true;
-            }
-
             if (!this.engine.state.mapUnlocked) {
-                UI.notify('NAV COMPUTER', 'Navigation Map Locked: AI Core Offline', 'warning', 2500);
+                UI.notify('NAV COMPUTER', 'Star Map Offline: Restore Relay Signal & Scan System at The Observatory', 'warning', 3000);
                 return;
             }
             const mapOverlay = document.getElementById('star-map-overlay');
@@ -1259,12 +1531,12 @@ class NovaFallGame {
             }
         }
 
-        // Interactive Deep-Space Telescope Array toggle (U key)
-        if (engine.input.isPressed('KeyU') && !this.dialogueSystem.isActive()) {
+        // Interactive Deep-Space Telescope Array toggle (U key) — avoid clashing with docked Observatory mode
+        if (engine.input.isPressed('KeyU') && !this.dialogueSystem.isActive() && !(this.ship && this.ship.docked)) {
             if (this.telescopeSystem) {
                 if (this.telescopeSystem.isOpen) {
                     this.telescopeSystem.close();
-                } else if (this.atObservatory || (this.ship && this.ship.docked) || (this.engine.state.visitedLocations && this.engine.state.visitedLocations.has('observatory'))) {
+                } else if (this.engine.state.visitedLocations && this.engine.state.visitedLocations.has('observatory')) {
                     this.telescopeSystem.open();
                 } else {
                     UI.notify('OBSERVATORY', 'Deep-Space Telescope Array requires docking at The Observatory.', 'warning', 2500);
@@ -1314,8 +1586,8 @@ class NovaFallGame {
         // Update HUD
         UI.updateShipHUD(engine.state);
 
-        // FOV Warp effect restoration (clamped max 67 during boost)
-        const maxAllowedFov = (this.ship && this.ship.boosting) ? 67.0 : 66.5;
+        // FOV Warp effect restoration (allow wide Starfield cockpit Boost & Glide-Ring FOV up to 85)
+        const maxAllowedFov = (this.ship && (this.ship.boosting || this.ship.glideBoostTimer > 0)) ? 85.0 : 72.5;
         if (engine.camera.fov > maxAllowedFov) {
             engine.camera.fov = Math.max(maxAllowedFov, engine.camera.fov - dt * 45);
             engine.camera.updateProjectionMatrix();
@@ -1330,23 +1602,6 @@ class NovaFallGame {
         // Update damage effect based on hull
         const hullPercent = engine.state.ship.hull / 100;
         engine.setDamageEffect((1 - hullPercent) * 0.3);
-
-        // Proximity warnings
-        if (this.ship) {
-            const shipPos = this.ship.getPosition();
-
-            // Star proximity warning
-            const starDist = shipPos.length();
-            if (starDist < 500) {
-                UI.showWarning('⚠ STELLAR PROXIMITY WARNING — RADIATION INCREASING');
-                engine.state.ship.heat += dt * 5;
-                if (starDist < 300) {
-                    engine.state.ship.hull -= dt * 2;
-                }
-            } else {
-                UI.hideWarning();
-            }
-        }
     }
 
     _updateChapter1(dt) {
@@ -1363,57 +1618,58 @@ class NovaFallGame {
 
         this.ch1FlightTime += dt;
 
-        // Mission 1.3: Abandoned Ranger Outpost Proximity Guidance
-        if (mission === '1.3' && !this.ch1Triggered['1.3_outpost']) {
-            const outpostPos = this.rangerOutpostStation ? this.rangerOutpostStation.getPosition() : new THREE.Vector3(1600, 40, -1100);
+        // Mission 1.2: Abandoned Ranger Outpost Proximity Guidance
+        if (mission === '1.2' && !this.ch1Triggered['1.2_outpost']) {
+            const outpostPos = this.rangerOutpostStation ? this.rangerOutpostStation.getPosition() : new THREE.Vector3(3810, 40, -2200);
             const dist = shipPos.distanceTo(outpostPos);
             if (dist < 140) {
-                this.ch1Triggered['1.3_outpost'] = true;
-                UI.notify('PROXIMITY', 'Ranger Outpost Scavenge Bay in range. Press [E] to Dock & Scavenge.', 'info', 4000);
+                this.ch1Triggered['1.2_outpost'] = true;
+                UI.notify('PROXIMITY', 'Ranger Outpost Repair Bay in range. Press [E] to Dock & Repair Ship.', 'info', 4000);
             }
         }
 
-        // Mission 1.4: Remote Satellite Piloting & Alignment (< 85 units)
-        if (mission === '1.4' && this.relaySatellite && !this.ch1Triggered['1.4_satellite']) {
+        // Mission 1.3: Remote Satellite Piloting & Alignment (< 85 units)
+        if (mission === '1.3' && this.relaySatellite && !this.ch1Triggered['1.3_satellite']) {
             const satPos = this.relaySatellite.getPosition();
             const dist = shipPos.distanceTo(satPos);
             if (dist < 85) {
-                this.ch1Triggered['1.4_satellite'] = true;
+                this.ch1Triggered['1.3_satellite'] = true;
                 this._startSatelliteRemotePiloting();
             }
         }
 
-        // Mission 1.5: Navigate to Gate AX-7, Prime Bridge Conduits in Cockpit, and Initiate Jump to Solara
-        if (mission === '1.5' && !this.ch1Triggered['1.5_gate']) {
+        // Mission 1.4: Dyson Solar Power Plants (Alpha, Beta, Gamma) proximity brief
+        if (mission === '1.4' && this.solarPlants) {
+            const nextPlant = this.solarPlants.find(p => !p.activated);
+            if (nextPlant) {
+                const distP = shipPos.distanceTo(nextPlant.getPosition());
+                if (distP < 240 && !this.ch1Triggered['1.4_solar_brief']) {
+                    this.ch1Triggered['1.4_solar_brief'] = true;
+                    UI.notify('DYSON SOLAR PLANT', 'Approach the Solar Collector gantry and press [E] to calibrate it.', 'discovery', 4500);
+                    FridayVoice.speak("Solar collector array in range. Approach and press E to calibrate its power systems.");
+                }
+            }
+        }
+
+        // Mission 1.5: Power Relay Gate RX-7 Approach Guidance
+        if (mission === '1.5' && this.gateRX7 && !this.gateRX7Activated) {
+            const rx7Pos = this.gateRX7.getPosition();
+            if (shipPos.distanceTo(rx7Pos) < 160) {
+                UI.setText('controls-hint', '⚡ GATE RX-7 IN RANGE — PRESS [ E ] TO CHANNEL VESPER CORE & RESTORE POWER');
+                UI.show('controls-hint');
+            }
+        }
+
+        // Mission 1.7: Exit Jump Gate AX-7 (Star Map navigation -> press [E] or fly through active portal)
+        if (mission === '1.7' && !this.ch1Triggered['1.7_gate'] && !this._warpSequenceActive) {
             const gatePos = this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(-4915, 20, -3442);
             const dist = shipPos.distanceTo(gatePos);
-            if (dist < 160) {
-                // Priming requirements: [R] Cockpit Dashboard + Power to Shields [4] and Engines [1]
-                const inCockpit = this.ship && (this.ship.viewState === 'dashboard');
-                const pr = (this.engine.state.ship && this.engine.state.ship.powerRouting) || {};
-                const shieldsLevel = pr.shields || 1;
-                const enginesLevel = pr.engine || 1;
-                const shieldsPrimed = shieldsLevel >= 3;
-                const enginesPrimed = enginesLevel >= 3;
-
-                if (!inCockpit) {
-                    UI.setText('controls-hint', '⚡ GATE AX-7 PRIMING: PRESS [ R ] FOR COCKPIT DASHBOARD');
-                    UI.show('controls-hint');
-                } else if (!shieldsPrimed || !enginesPrimed) {
-                    UI.setText('controls-hint', `⚡ PRIMING CONDUITS: ROUTE POWER TO SHIELDS [4: LVL ${shieldsLevel}/3] & ENGINES [1: LVL ${enginesLevel}/3]`);
-                    UI.show('controls-hint');
-                } else {
-                    // Primed! Establish resonant lock
-                    this.ch1Triggered['1.5_gate'] = true;
-                    UI.setText('controls-hint', '🌟 GATE AX-7 RESONANT LOCK CONFIRMED! INITIATING WARP TRANSIT...');
-                    UI.show('controls-hint');
-                    UI.notify('RESONANT LOCK', 'Conduits synchronized: Shields & Engines at peak output. Engaging Jump Chain!', 'discovery', 4500);
-                    if (this.audioManager && this.audioManager.initialized) {
-                        this.audioManager.playDiscoveryChime();
-                    }
-                    setTimeout(() => {
-                        this._initiateGateJump();
-                    }, 1400);
+            if (dist < 165) {
+                UI.setText('controls-hint', '🌀 GATE AX-7 EVENT HORIZON READY — PRESS [ E ] OR FLY THROUGH PORTAL TO JUMP TO CHAPTER 2');
+                UI.show('controls-hint');
+                if (this.engine.input.isPressed('KeyE') || dist < 34) {
+                    this.ch1Triggered['1.7_gate'] = true;
+                    this._initiateGateJump();
                 }
             }
         }
@@ -1458,6 +1714,19 @@ class NovaFallGame {
         this.engine.state.chapter = 2;
         this.engine.state.mission = '2.1';
 
+        // Depart Aurelia Solar System cleanly beyond outer orbits into the unexplored outer sector (Binary Star region coming next!)
+        if (this.ship) {
+            this.ship._inputLocked = false;
+            this.ship.position.set(16500, 180, -14500);
+            this.ship.velocity.set(0, 0, -60);
+            this.ship._updateMesh();
+        }
+        if (this.camera) {
+            this.camera.fov = 65;
+            this.camera.updateProjectionMatrix();
+        }
+        this.engine.input.setMode('flight');
+
         // Remove Chapter 1 POIs, waypoints, and markers from the scene
         if (this.strangeSignal && this.strangeSignal.parent) this.strangeSignal.parent.remove(this.strangeSignal);
         if (this.abandonedRelay && this.abandonedRelay.parent) this.abandonedRelay.parent.remove(this.abandonedRelay);
@@ -1470,9 +1739,13 @@ class NovaFallGame {
         }
 
         // Call storyManager to begin Chapter 2 narrative & set Mission 2.1 objectives
-        await this.storyManager.startChapter2();
+        if (this.storyManager && typeof this.storyManager.startChapter2 === 'function') {
+            await this.storyManager.startChapter2();
+        }
 
-        // Update nav system auto target to Vesper
+        UI.notify('OUTER REACHES — BINARY SECTOR APPROACH', 'Exited Aurelia System via Gate AX-7! Fuel too depleted to turn back.', 'discovery', 5500);
+        UI.setText('controls-hint', 'CHAPTER 2: OUTER SECTOR (BINARY STAR ZONE NEXT) | [W/A/S/D] FLY | [SHIFT] BOOST');
+
         if (this.navSystem) {
             this.navSystem.update(this.ship ? this.ship.getPosition() : null, this.engine.state);
         }
@@ -1483,7 +1756,6 @@ class NovaFallGame {
         const canvas = document.getElementById('starmap-canvas');
         if (!canvas || !overlay) return;
 
-        // Resize canvas to fill parent container
         const rect = canvas.parentElement.getBoundingClientRect();
         canvas.width = rect.width || window.innerWidth;
         canvas.height = rect.height || (window.innerHeight - 100);
@@ -1493,26 +1765,34 @@ class NovaFallGame {
         const h = canvas.height;
         const cx = w / 2;
         const cy = h / 2;
-        const mapScale = Math.min(w, h) / 14000; // Map scale to fit concentric 6,000m system
+        const baseScale = Math.min(w, h) / 28000; // Fits compact 12,400m Aurelia system cleanly
+        let mapZoom = this._starMapZoom || 1.0;
+        let panX = this._starMapPanX || 0;
+        let panY = this._starMapPanY || 0;
+        let isDragging = false;
+        let dragMoved = false;
+        let dragStartX = 0, dragStartY = 0;
 
         const shipPos = this.ship ? this.ship.getPosition() : new THREE.Vector3(0, 0, 0);
 
-        // Concentric 5-planet + infrastructure system locations list
         const locations = [
-            { id: 'sun',         name: 'AURELIA PRIMARY STAR', pos: new THREE.Vector3(0, 0, 0), type: 'Star', color: '#ffcc44', radius: 11, status: 'Active G-Type Barycenter' },
-            { id: 'vesper',      name: 'VESPER',   pos: this.aureliaSystem && this.aureliaSystem.vesper ? this.aureliaSystem.vesper.getPosition() : new THREE.Vector3(1156, 0, 258),  type: 'Molten Lava World',    color: '#ff6600', radius: 6,   status: 'Orbit 1 (Radius 1,200 · Scorched)' },
-            { id: 'moridia',     name: 'MORIDIA',  pos: this.aureliaSystem && this.aureliaSystem.moridia ? this.aureliaSystem.moridia.getPosition() : new THREE.Vector3(-1879, 0, -1158), type: 'Terrestrial',  color: '#33bb66', radius: 6.5, status: 'Orbit 2 (Radius 2,200 · Habitable)' },
-            { id: 'serendip',    name: 'SERENDIP', pos: this.aureliaSystem && this.aureliaSystem.serendip ? this.aureliaSystem.serendip.getPosition() : new THREE.Vector3(3176, 0, 177), type: 'Exotic Terrestrial', color: '#4488ff', radius: 7,   status: 'Orbit 3 (Radius 3,200 · Exotic)' },
-            { id: 'tempest',     name: 'TEMPEST',  pos: this.aureliaSystem && this.aureliaSystem.tempest ? this.aureliaSystem.tempest.getPosition() : new THREE.Vector3(-3877, 0, 1772), type: 'Gas Giant (Ringed)', color: '#aa88ff', radius: 9,   status: 'Orbit 4 (Radius 4,200 · Gas Giant)' },
-            { id: 'frost',       name: 'FROST',    pos: this.aureliaSystem && this.aureliaSystem.frost ? this.aureliaSystem.frost.getPosition() : new THREE.Vector3(5770, 0, 1224),  type: 'Ice Giant',           color: '#2255ff', radius: 7.5, status: 'Orbit 5 (Radius 5,900 · Ice Giant)' },
-            { id: 'observatory', name: 'THE OBSERVATORY', pos: this.observatory ? this.observatory.getPosition() : new THREE.Vector3(621, 30, -2318), type: 'Observatory', color: '#00ff88', radius: 5.5, status: 'Station Cluster' },
-            { id: 'skyport',     name: 'AURELIA SKYPORT', pos: this.skyport ? this.skyport.getPosition() : new THREE.Vector3(200, 170, 1460), type: 'Station', color: '#00f0ff', radius: 6, status: 'Station Cluster' },
-            { id: 'outpost',     name: 'ABANDONED RANGER OUTPOST', pos: this.rangerOutpost ? this.rangerOutpost.position : new THREE.Vector3(1200, 40, -1100), type: 'Structure', color: '#ffaa00', radius: 6, status: 'Station Cluster' },
-            { id: 'relay',       name: 'DRIFTING RELAY SATELLITE', pos: this.relaySatellite ? this.relaySatellite.getPosition() : new THREE.Vector3(903, 40, 5121), type: 'Comm Relay', color: '#00e5ff', radius: 5.5, status: 'Orbit 5 Zone' },
-            { id: 'gate',        name: 'JUMP GATE AX-7', pos: this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(-4915, 20, -3442), type: 'Jump Chain Gate', color: '#ffd700', radius: 7.5, status: this.engine.state.gateRepaired ? 'ONLINE' : 'Orbit 6 (Radius 6,000)' }
+            { id: 'sun',         name: 'AURELIA PRIMARY STAR', pos: new THREE.Vector3(0, 0, 0), type: 'Star', color: '#ffcc44', radius: 10, status: 'G2V Solar Barycenter' },
+            { id: 'vesper',      name: 'VESPER',   pos: this.aureliaSystem?.vesper ? this.aureliaSystem.vesper.getPosition() : new THREE.Vector3(2200, 0, 4900), type: 'Molten Lava World', color: '#ff6600', radius: 6, status: 'Orbit 1 (5,400m · Extreme Heat)' },
+            { id: 'rubicon',     name: 'RUBICON',  pos: this.aureliaSystem?.rubicon ? this.aureliaSystem.rubicon.getPosition() : new THREE.Vector3(-1400, 60, -6400), type: 'Ringed High-Gravity World', color: '#ff5533', radius: 7, status: 'Orbit 2 (6,600m · 1.85g Pull)' },
+            { id: 'moridia',     name: 'MORIDIA',  pos: this.aureliaSystem?.moridia ? this.aureliaSystem.moridia.getPosition() : new THREE.Vector3(-5400, 0, 5600), type: 'Terrestrial Habitable', color: '#33bb66', radius: 6.5, status: 'Orbit 3 (7,800m · Magnetosphere)' },
+            { id: 'serendip',    name: 'SERENDIP', pos: this.aureliaSystem?.serendip ? this.aureliaSystem.serendip.getPosition() : new THREE.Vector3(7800, 0, 4300), type: 'Exotic Terrestrial', color: '#4488ff', radius: 7, status: 'Orbit 4 (9,000m · Xenon Storm)' },
+            { id: 'tempest',     name: 'TEMPEST',  pos: this.aureliaSystem?.tempest ? this.aureliaSystem.tempest.getPosition() : new THREE.Vector3(-8100, 120, -6100), type: 'Gas Giant (Ringed)', color: '#aa88ff', radius: 9, status: 'Orbit 5 (10,200m · Skyport)' },
+            { id: 'frost',       name: 'FROST',    pos: this.aureliaSystem?.frost ? this.aureliaSystem.frost.getPosition() : new THREE.Vector3(-4200, 0, 10600), type: 'Ice Giant', color: '#2255ff', radius: 7.5, status: 'Orbit 6 (11,400m · Cryo Hazard)' },
+            { id: 'cryon',       name: 'CRYON',    pos: this.aureliaSystem?.cryon ? this.aureliaSystem.cryon.getPosition() : new THREE.Vector3(9000, -40, -8400), type: 'Methane Ice Giant', color: '#22ddff', radius: 7.5, status: 'Orbit 7 (12,400m · -18 Heat/s)' },
+            { id: 'observatory', name: 'THE OBSERVATORY', pos: this.observatory ? this.observatory.getPosition() : new THREE.Vector3(3200, 90, 5200), type: 'Observatory', color: '#00ff88', radius: 5.5, status: 'System Scanner Array' },
+            { id: 'skyport',     name: 'AURELIA SKYPORT', pos: this.skyport ? this.skyport.getPosition() : new THREE.Vector3(-7820, 230, -5680), type: 'Station', color: '#00f0ff', radius: 6, status: 'Orbit 5 Logistics Hub' },
+            { id: 'outpost',     name: 'ABANDONED RANGER OUTPOST', pos: this.rangerOutpost ? this.rangerOutpost.position : new THREE.Vector3(-2800, 90, 900), type: 'Structure', color: '#ffaa00', radius: 6, status: 'Repair Drydock' },
+            { id: 'relay',       name: 'DRIFTING RELAY SATELLITE', pos: this.relaySatellite ? this.relaySatellite.getPosition() : new THREE.Vector3(4100, 110, -2100), type: 'Comm Relay', color: '#00e5ff', radius: 5.5, status: 'Orbital Relay' },
+            ...(this.solarPlants ? this.solarPlants.map(p => ({ id: `solar_${p.config.id}`, name: p.config.name, pos: p.getPosition(), type: 'Solar Power Plant', color: p.activated ? '#00ffaa' : '#ffaa00', radius: 5.5, status: p.activated ? 'ONLINE' : 'OFFLINE' })) : []),
+            { id: 'gate_rx7',    name: 'GATE RX-7', pos: this.gateRX7 ? this.gateRX7.getPosition() : new THREE.Vector3(-6200, 80, 6200), type: 'Power Relay Gate', color: '#ffaa00', radius: 7, status: this.gateRX7Activated ? 'ONLINE' : 'Offline Power Relay' },
+            { id: 'gate',        name: 'GATE AX-7', pos: this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(8400, 60, -3200), type: 'Jump Chain Gate', color: '#ffd700', radius: 7.5, status: this.engine.state.gateRepaired ? 'ONLINE — EXIT PORTAL' : 'Perimeter Orbit' }
         ];
 
-        // Add POIs if active
         if (this.strangeSignal) locations.push({ id: 'signal', name: 'UNKNOWN SIGNAL', pos: this.strangeSignal.getPosition(), type: 'Signal', color: '#ffd700', radius: 5, status: 'Active Emission' });
         if (this.firstAnomaly) locations.push({ id: 'anomaly', name: 'AURELLIA ANOMALY', pos: this.firstAnomaly.getPosition(), type: 'Anomaly', color: '#ff44aa', radius: 5, status: 'Quantum Distortion' });
 
@@ -1522,16 +1802,17 @@ class NovaFallGame {
         let selectedLoc = this.navSystem.getActiveTarget() ? locations.find(l => l.name === this.navSystem.getActiveTarget().name) : null;
 
         const worldToCanvas = (pos) => {
+            const effScale = baseScale * mapZoom;
             return {
-                x: cx + pos.x * mapScale,
-                y: cy + pos.z * mapScale
+                x: cx + panX + pos.x * effScale,
+                y: cy + panY + pos.z * effScale
             };
         };
 
         const drawMap = () => {
+            const effScale = baseScale * mapZoom;
             ctx.clearRect(0, 0, w, h);
 
-            // Background Grid
             ctx.strokeStyle = 'rgba(0, 212, 255, 0.05)';
             ctx.lineWidth = 1;
             const gridSize = 40;
@@ -1542,24 +1823,22 @@ class NovaFallGame {
                 ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
             }
 
-            // Concentric orbit rings for new 5-planet system
             const sunPt = worldToCanvas(new THREE.Vector3(0, 0, 0));
-            [1200, 2200, 3200, 4200, 5900, 6500].forEach(r => {
-                ctx.strokeStyle = 'rgba(0, 212, 255, 0.15)';
+            [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400].forEach(r => {
+                ctx.strokeStyle = 'rgba(0, 212, 255, 0.16)';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.arc(sunPt.x, sunPt.y, r * mapScale, 0, Math.PI * 2);
+                ctx.arc(sunPt.x, sunPt.y, r * effScale, 0, Math.PI * 2);
                 ctx.stroke();
             });
 
-            // Target Navigation Line from player to active target
             const activeTarget = this.navSystem.getActiveTarget();
             if (activeTarget && activeTarget.pos) {
                 const pPt = worldToCanvas(shipPos);
                 const tPt = worldToCanvas(activeTarget.pos);
-                ctx.strokeStyle = 'rgba(255, 215, 0, 0.5)';
+                ctx.strokeStyle = 'rgba(255, 215, 0, 0.6)';
                 ctx.setLineDash([4, 4]);
-                ctx.lineWidth = 1.5;
+                ctx.lineWidth = 1.6;
                 ctx.beginPath();
                 ctx.moveTo(pPt.x, pPt.y);
                 ctx.lineTo(tPt.x, tPt.y);
@@ -1567,14 +1846,12 @@ class NovaFallGame {
                 ctx.setLineDash([]);
             }
 
-            // Draw Locations
             locations.forEach(loc => {
                 const pt = worldToCanvas(loc.pos);
                 const isHovered = hoveredLoc && hoveredLoc.id === loc.id;
                 const isSelected = selectedLoc && selectedLoc.id === loc.id;
                 const isActiveTarget = activeTarget && activeTarget.name === loc.name;
 
-                // Glow ring if selected or active target
                 if (isSelected || isActiveTarget) {
                     ctx.strokeStyle = loc.color;
                     ctx.shadowColor = loc.color;
@@ -1585,7 +1862,6 @@ class NovaFallGame {
                     ctx.shadowBlur = 0;
                 }
 
-                // Core Dot
                 ctx.fillStyle = loc.color;
                 ctx.shadowColor = loc.color;
                 ctx.shadowBlur = isHovered ? 15 : 6;
@@ -1594,13 +1870,11 @@ class NovaFallGame {
                 ctx.fill();
                 ctx.shadowBlur = 0;
 
-                // Label
-                ctx.fillStyle = isHovered ? '#ffffff' : (isSelected ? '#ffd700' : 'rgba(255,255,255,0.7)');
+                ctx.fillStyle = isHovered ? '#ffffff' : (isSelected ? '#ffd700' : 'rgba(255,255,255,0.78)');
                 ctx.font = isHovered ? 'bold 11px sans-serif' : '10px sans-serif';
                 ctx.fillText(loc.name, pt.x + loc.radius + 6, pt.y + 4);
             });
 
-            // Draw Player Ship Icon
             const pPt = worldToCanvas(shipPos);
             ctx.fillStyle = '#ffffff';
             ctx.shadowColor = '#00d4ff';
@@ -1612,6 +1886,11 @@ class NovaFallGame {
             ctx.fillStyle = '#00d4ff';
             ctx.font = 'bold 9px monospace';
             ctx.fillText('MILANO [YOU]', pPt.x + 8, pPt.y + 3);
+
+            const info = document.getElementById('starmap-info');
+            if (info) {
+                info.textContent = `AURELIA SYSTEM — ${locations.length} LOCATIONS | ZOOM: ${mapZoom.toFixed(1)}X | SCROLL TO ZOOM · DRAG TO PAN · CLICK BODY TO SET ROUTE · [M] CLOSE`;
+            }
         };
 
         const updateInfoPanel = (loc) => {
@@ -1629,24 +1908,53 @@ class NovaFallGame {
             if (tEl) tEl.textContent = loc.type;
             if (sEl) sEl.textContent = loc.status;
             if (dEl) {
-                const dist = Math.round(shipPos.distanceTo(loc.pos) / 100);
-                dEl.textContent = dist < 1 ? `${Math.round(dist * 1000)} m` : `${dist.toFixed(1)} km`;
+                const distKm = shipPos.distanceTo(loc.pos) / 1000;
+                dEl.textContent = distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(2)} km`;
             }
 
             const btnSet = document.getElementById('btn-set-dest');
             if (btnSet) {
                 btnSet.onclick = () => {
                     this.navSystem.setManualTarget(loc);
-                    // Close map and return to flight view immediately
                     overlay.style.display = 'none';
                     overlay.classList.remove('visible');
                     this.engine.input.setMode('flight');
+                    UI.notify('ROUTE LOCKED', `Navigation path set to ${loc.name}`, 'info', 2500);
                 };
             }
         };
 
-        // Canvas Mouse Events
+        canvas.onwheel = (e) => {
+            e.preventDefault();
+            const zoomFactor = e.deltaY < 0 ? 1.16 : 0.86;
+            mapZoom = THREE.MathUtils.clamp(mapZoom * zoomFactor, 0.55, 4.5);
+            this._starMapZoom = mapZoom;
+            drawMap();
+        };
+
+        canvas.onmousedown = (e) => {
+            isDragging = true;
+            dragMoved = false;
+            dragStartX = e.clientX - panX;
+            dragStartY = e.clientY - panY;
+        };
+
+        canvas.onmouseup = () => {
+            isDragging = false;
+        };
+
         canvas.onmousemove = (e) => {
+            if (isDragging) {
+                const nx = e.clientX - dragStartX;
+                const ny = e.clientY - dragStartY;
+                if (Math.hypot(nx - panX, ny - panY) > 4) dragMoved = true;
+                panX = nx; panY = ny;
+                this._starMapPanX = panX;
+                this._starMapPanY = panY;
+                canvas.style.cursor = 'grabbing';
+                drawMap();
+                return;
+            }
             const cRect = canvas.getBoundingClientRect();
             const mx = e.clientX - cRect.left;
             const my = e.clientY - cRect.top;
@@ -1659,11 +1967,12 @@ class NovaFallGame {
                     hoveredLoc = loc;
                 }
             });
-            canvas.style.cursor = hoveredLoc ? 'pointer' : 'crosshair';
+            canvas.style.cursor = hoveredLoc ? 'pointer' : 'grab';
             drawMap();
         };
 
-        canvas.onclick = (e) => {
+        canvas.onclick = () => {
+            if (dragMoved) { dragMoved = false; return; }
             if (hoveredLoc) {
                 selectedLoc = hoveredLoc;
                 updateInfoPanel(selectedLoc);
@@ -1673,12 +1982,6 @@ class NovaFallGame {
 
         drawMap();
         if (selectedLoc) updateInfoPanel(selectedLoc);
-
-        // Update footer summary text
-        const info = document.getElementById('starmap-info');
-        if (info) {
-            info.textContent = `AURELIA SYSTEM — ${locations.length} LOCATIONS DETECTED · NAV MODE: ${this.navSystem.mode.toUpperCase()}`;
-        }
     }
 
     _dockAtSkyport() {
@@ -1686,13 +1989,10 @@ class NovaFallGame {
         if (this.engine.state.dialogueFlags && this.engine.state.dialogueFlags.fridayIntegrated) {
             UI.notify(
                 'FRIDAY [AI]',
-                'Why are we still lingering at the Skyport? Station core is dead. Set thrusters for The Observatory immediately!',
+                'Skyport core is offline. Stay on mission course.',
                 'warning',
-                4500
+                3500
             );
-            if (this.audioManager && this.audioManager.initialized) {
-                this.audioManager.playAlarm(1);
-            }
             // Gently deflect ship outward so it stays in open flight
             if (this.ship) {
                 const forward = this.ship.getForward();
@@ -1701,72 +2001,58 @@ class NovaFallGame {
             return;
         }
 
-        if (this.ship.docked) return;
+        if (this.ship.docked || this._landingSequence) return;
 
-        UI.notify('DOCKING', 'Docking at Aurelia Skyport...', 'info', 2000);
-        if (this.audioManager && this.audioManager.initialized) {
-            this.audioManager.playDockingSound();
-        }
+        this._landShipAtStation(this.skyport, 'Aligning thrusters for Aurelia Skyport landing pad...', () => {
+            const dockingOverlay = document.getElementById('docking-overlay');
+            if (dockingOverlay) dockingOverlay.classList.add('visible');
 
-        this.ship.dock();
-        this.engine.input.setMode('ui');
-        this.engine.input.exitPointerLock();
-        UI.hide('controls-hint');
+            setTimeout(() => {
+                if (dockingOverlay) dockingOverlay.classList.remove('visible');
 
-        const dockingOverlay = document.getElementById('docking-overlay');
-        if (dockingOverlay) dockingOverlay.classList.add('visible');
-
-        setTimeout(() => {
-            if (dockingOverlay) dockingOverlay.classList.remove('visible');
-
-            // Self-contained conversation that triggers launch directly on completion
-            const convo = {
-                speaker: 'FRIDAY [SENTINEL AI]',
-                portrait: '💠',
-                nodes: [
-                    {
-                        text: "Dormant Skyport core awakened... Scanning docked vessel... Biological signature confirmed: Space Ranger Elyraan."
-                    },
-                    {
-                        speaker: 'ELYRAAN',
-                        portrait: '👨‍🚀',
-                        text: "Identify yourself. Who is in command of this station? Where is the sector outpost crew?"
-                    },
-                    {
-                        speaker: 'FRIDAY [SENTINEL AI]',
-                        portrait: '💠',
-                        text: "I am FRIDAY, Aurelia Skyport Sentinel AI. There is no biological crew aboard. This outpost was abandoned 30 years ago."
-                    },
-                    {
-                        speaker: 'ELYRAAN',
-                        portrait: '👨‍🚀',
-                        text: "Abandoned? What happened to the Rangers stationed here?"
-                    },
-                    {
-                        speaker: 'FRIDAY [SENTINEL AI]',
-                        portrait: '💠',
-                        text: "Three decades ago, rogue space pirate fleets overwhelmed this sector. The surviving garrison severed the Jump Chain coordinates and abandoned Aurelia to drift in isolation."
-                    },
-                    {
-                        speaker: 'FRIDAY [SENTINEL AI]',
-                        portrait: '💠',
-                        text: "Skyport auxiliary power is failing. Station blackout in progress. Transfer my AI core subroutines directly into the Milano's mainframe."
-                    },
-                    {
-                        speaker: 'ELYRAAN',
-                        portrait: '👨‍🚀',
-                        text: "Initiating AI core migration to ship computer now."
+                const convo = {
+                    speaker: 'FRIDAY [SENTINEL AI]',
+                    portrait: '💠',
+                    nodes: [
+                        {
+                            text: "Skyport core awakened! Scanning your docked ship, and wait a second, your Ranger badge says Eliron, right?"
+                        },
+                        {
+                            speaker: 'ELIRON',
+                            portrait: '👨‍🚀',
+                            text: "Yes, that's me. Why is the entire station dark? Where did everyone go?"
+                        },
+                        {
+                            speaker: 'FRIDAY [SENTINEL AI]',
+                            portrait: '💠',
+                            text: "I'm FRIDAY, the Skyport Sentinel AI. There are no people left in Aurelia. The Space Rangers evacuated nearly thirty years ago after heavy rogue attacks."
+                        },
+                        {
+                            speaker: 'ELIRON',
+                            portrait: '👨‍🚀',
+                            text: "Thirty years ago. So there really is nobody here to rescue me."
+                        },
+                        {
+                            speaker: 'FRIDAY [SENTINEL AI]',
+                            portrait: '💠',
+                            text: "Correct, and Skyport backup power is shutting down fast. Connect my AI core to your ship's computer right now, and I'll help you repair your ship and get back home."
+                        },
+                        {
+                            speaker: 'ELIRON',
+                            portrait: '👨‍🚀',
+                            text: "Okay, let's do it. Starting AI core transfer into the Milano mainframe now."
+                        }
+                    ],
+                    onEnd: () => {
+                        this.startAITransferSequence(() => {
+                            this.finishSkyportAndLaunch();
+                        });
                     }
-                ],
-                onEnd: () => {
-                    this.startAITransferSequence(() => {
-                        this.finishSkyportAndLaunch();
-                    });
-                }
-            };
+                };
 
-            this.dialogueSystem.startConversation(convo);
-        }, 1500);
+                this.dialogueSystem.startConversation(convo);
+            }, 900);
+        });
     }
 
     startAITransferSequence(onComplete) {
@@ -1834,11 +2120,11 @@ class NovaFallGame {
     }
 
     finishSkyportAndLaunch() {
-        // 1. Mark AI integration persistent state
+        // 1. Mark AI integration persistent state (Star Map remains locked until Observatory scan)
         this.engine.state.dialogueFlags = this.engine.state.dialogueFlags || {};
         this.engine.state.dialogueFlags.fridayIntegrated = true;
         this.engine.state.fridayIntegrated = true;
-        this.engine.state.mapUnlocked = true;
+        this.engine.state.mapUnlocked = false;
         this.engine.state.mission = '1.2';
 
         // 2. Permanently disable and unregister Skyport docking interaction
@@ -1856,11 +2142,10 @@ class NovaFallGame {
             this.storyManager.setMission1_2Objectives();
         }
 
-        // 4. Force unfreeze ship and launch 350 units forward into open space with -50 m/s velocity
+        // 4. Properly undock ship (restores thrusterGroup.visible!) and launch cleanly into open space
         if (this.ship) {
-            this.ship.docked = false;
-            const skyportPos = this.skyport ? this.skyport.getPosition() : new THREE.Vector3(200, 170, 1460);
-            this.ship.position.copy(skyportPos).add(new THREE.Vector3(0, 40, 350));
+            const skyportPos = this.skyport ? this.skyport.getPosition() : new THREE.Vector3(-16900, 120, -13200);
+            this.ship.undock(skyportPos.clone().add(new THREE.Vector3(0, 40, 350)), this.ship.quaternion.clone());
             this.ship.velocity.set(0, 0, -50);
             this.ship._updateMesh();
         }
@@ -1869,89 +2154,111 @@ class NovaFallGame {
         this.engine.input.setMode('flight');
         this.engine.input.exitPointerLock();
 
-        // 6. Reveal Minimap Radar
+        // 6. Keep Minimap hidden until Observatory system scan (Mission 1.4)
         const minimap = document.getElementById('hud-minimap');
         if (minimap) {
-            minimap.style.display = 'flex';
-            minimap.classList.add('visible');
+            minimap.style.display = 'none';
+            minimap.classList.remove('visible');
         }
 
-        // 7. Advance Mission to 1.2 and lock Navigation Target to The Observatory
-        const obsPos = this.observatory ? this.observatory.getPosition() : new THREE.Vector3(500, 30, 2200);
+        // 7. Advance Mission to 1.2 and lock Navigation Target to Abandoned Ranger Outpost
+        const outpostPos = this.rangerOutpostStation ? this.rangerOutpostStation.getPosition() : new THREE.Vector3(3810, 40, -2200);
         if (this.navSystem) {
             this.navSystem.mode = 'auto';
-            this.navSystem.autoTarget = { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
+            this.navSystem.autoTarget = { name: 'ABANDONED RANGER OUTPOST', pos: outpostPos, type: 'Structure' };
             this.navSystem.manualTarget = null;
         }
 
         // 8. Force immediate HUD Mission Tracker update
-        const distKm = (this.navSystem && this.ship) ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 5.2;
+        const distKm = (this.navSystem && this.ship) ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 4.2;
         UI.updateMissionTracker(
             'MISSION 1.2',
-            'Plot trajectory to The Observatory and recover sector star-charts',
-            'THE OBSERVATORY',
+            'Fly to Abandoned Ranger Outpost to repair your ship & refill fuel',
+            'ABANDONED RANGER OUTPOST',
             distKm,
             'MISSION'
         );
 
         // 9. Feedback notifications & Audio
-        UI.notify('AI INTEGRATION', 'FRIDAY online — Radar & Star Map [M] operational', 'discovery', 5000);
-        UI.notify('NEW OBJECTIVE', 'Plot course to The Observatory', 'info', 4000);
-        FridayVoice.speak("Synchronization complete. FRIDAY online. Star-charts and sensor systems operational.");
+        UI.notify('AI INTEGRATION', 'FRIDAY online — Star Map offline until Observatory scan', 'discovery', 5000);
+        UI.notify('NEW OBJECTIVE', 'Fly to Abandoned Ranger Outpost for ship repairs & fuel', 'info', 4500);
+        FridayVoice.speak("AI integration complete! Your hull and fuel are critical, so head to the Abandoned Ranger Outpost first to repair your ship and refuel.");
         if (this.audioManager && this.audioManager.initialized) {
             this.audioManager.playDiscoveryChime();
         }
 
         UI.show('hud');
         UI.show('controls-hint');
-        UI.setText('controls-hint', 'CLICK FOR MOUSE | [W/A/S/D] FLY | [SHIFT] BOOST | [F] SCAN | [I] AI LORE | [M] MAP');
+        UI.setText('controls-hint', 'CLICK FOR MOUSE | [W/A/S/D] FLY | [SHIFT] BOOST | [R] COCKPIT');
     }
 
     _dockAtObservatory() {
-        if (this.ship.docked) return;
+        if (this.ship.docked || this._landingSequence) return;
 
-        UI.notify('DOCKING', 'Connecting to The Observatory array...', 'info', 2000);
-        if (this.audioManager && this.audioManager.initialized) {
-            this.audioManager.playDockingSound();
+        this._landShipAtStation(this.observatory, 'Landing at The Observatory docking pad...', () => {
+            const dockingOverlay = document.getElementById('docking-overlay');
+            if (dockingOverlay) dockingOverlay.classList.add('visible');
+
+            setTimeout(() => {
+                if (dockingOverlay) dockingOverlay.classList.remove('visible');
+
+                const convo = {
+                    speaker: 'FRIDAY [AI]',
+                    portrait: '💠',
+                    nodes: [
+                        {
+                            text: "Observatory uplink is synchronized! Relay Satellite signals are locked and the sensor array is powered on."
+                        },
+                        {
+                            speaker: 'ELIRON',
+                            portrait: '👨‍🚀',
+                            text: "Awesome! Let's run the full system scan so our Star Map comes online and plots Gate AX-7!"
+                        },
+                        {
+                            speaker: 'FRIDAY [AI]',
+                            portrait: '💠',
+                            text: "Press S right now for a Full Aurelia System Scan to bring your Star Map online, or optionally press U anytime if you want to explore planets and nebulae through the telescope!"
+                        }
+                    ],
+                    onEnd: () => {
+                        UI.show('controls-hint');
+                        UI.setText('controls-hint', '[ S ] FULL SYSTEM SCAN (UNLOCK MAP) | [ U ] OPTIONAL TELESCOPE | [ ESC ] UNDOCK');
+                        this.enableTelescopeMode();
+                    }
+                };
+
+                this.dialogueSystem.startConversation(convo);
+            }, 850);
+        });
+    }
+
+    _runObservatoryFullSystemScan() {
+        if (this._observatorySystemScanDone) return;
+        this._observatorySystemScanDone = true;
+        this.telescopeScanned = true;
+        this.engine.state.mapUnlocked = true;
+        this.engine.state.dialogueFlags = this.engine.state.dialogueFlags || {};
+        this.engine.state.dialogueFlags.telescopeScanned = true;
+
+        const minimap = document.getElementById('hud-minimap');
+        if (minimap) {
+            minimap.style.display = 'flex';
+            minimap.classList.add('visible');
         }
-
-        this.ship.dock();
-        this.engine.input.setMode('ui');
-        this.engine.input.exitPointerLock();
-        UI.hide('controls-hint');
-
-        const dockingOverlay = document.getElementById('docking-overlay');
-        if (dockingOverlay) dockingOverlay.classList.add('visible');
+        if (this.audioManager && this.audioManager.initialized) {
+            this.audioManager.playScanSound();
+            setTimeout(() => { if (this.audioManager.initialized) this.audioManager.playDiscoveryChime(); }, 400);
+        }
+        const scanOverlay = document.getElementById('scan-overlay');
+        if (scanOverlay) {
+            scanOverlay.classList.add('active');
+            setTimeout(() => scanOverlay.classList.remove('active'), 1100);
+        }
+        UI.notify('FULL SYSTEM SCAN COMPLETE', 'All 7 planets charted onto Star Map [M]! Exit Gate AX-7 coordinates locked.', 'discovery', 5000);
+        FridayVoice.speak("Full system scan complete! All seven Aurelia worlds are now mapped. Proceed to exit Gate AX-7.");
 
         setTimeout(() => {
-            if (dockingOverlay) dockingOverlay.classList.remove('visible');
-
-            const convo = {
-                speaker: 'FRIDAY [AI]',
-                portrait: '💠',
-                nodes: [
-                    {
-                        text: "Observatory uplink synchronized. Long-range electro-mechanical telescope array online."
-                    },
-                    {
-                        speaker: 'ELYRAAN',
-                        portrait: '👨‍🚀',
-                        text: "How do we pinpoint the abandoned Ranger Outpost and Jump Gate in this sector?"
-                    },
-                    {
-                        speaker: 'FRIDAY [AI]',
-                        portrait: '💠',
-                        text: "Press [U] to open the telescope. Pan across celestial bodies, scroll to zoom, and press [F] to scan telemetry and triangulate coordinates."
-                    }
-                ],
-                onEnd: () => {
-                    UI.show('controls-hint');
-                    UI.setText('controls-hint', 'PRESS [ U ] TO OPEN TELESCOPE ARRAY | [ ESC ] UNDOCK');
-                    this.enableTelescopeMode();
-                }
-            };
-
-            this.dialogueSystem.startConversation(convo);
+            this.completeObservatoryAndLaunch();
         }, 1200);
     }
 
@@ -1968,7 +2275,9 @@ class NovaFallGame {
         }
 
         const onKeyDown = (e) => {
-            if (e.code === 'KeyU' && this.ship && this.ship.docked) {
+            if (e.code === 'KeyS' && this.ship && this.ship.docked && !this.telescopeActive) {
+                this._runObservatoryFullSystemScan();
+            } else if (e.code === 'KeyU' && this.ship && this.ship.docked) {
                 this.toggleTelescope();
             } else if (e.code === 'Escape') {
                 if (this.telescopeActive) {
@@ -1979,7 +2288,7 @@ class NovaFallGame {
             } else if (e.code === 'KeyF' && this.telescopeActive) {
                 this.scanCurrentTelescopeTarget();
             } else if (e.code === 'KeyI' && this.telescopeActive) {
-                this.triggerHelixLoreAnalysis();
+                this.triggerHelixLoreAnalysis(this.activeTelescopeTarget);
             }
         };
 
@@ -2190,11 +2499,11 @@ class NovaFallGame {
             lore: 'Alnitak, Alnilam, and Mintaka deep-space navigational reference alignment.'
         });
 
-        // 6. The Helix Nebula — Eye of God (Extreme Cosmic Depth)
+        // 6. The Helix Nebula — Eye of God (Matches actual sky position in space.js!)
         targets.push({
             id: 'helix_nebula',
             name: 'THE HELIX NEBULA // EYE OF GOD',
-            pos: new THREE.Vector3(-14000, 6000, -55000),
+            pos: new THREE.Vector3(-12000, 4200, -28000),
             classification: 'PLANETARY NEBULA / DYING STELLAR CORE',
             semiMajorAxis: 'Deep Cosmic Void (650 Light Years)',
             period: 'Nebular Expansion: ~10,600 yr Epoch',
@@ -2202,7 +2511,7 @@ class NovaFallGame {
             gravity: 'Core Surface: 10^7 m/s²',
             temp: 'Central Star: ~120,000 K | Shell: 10,000 K',
             atmosphere: 'Ionized Hydrogen (H-α), Singly Ionized Nitrogen, Doubly Ionized Oxygen',
-            lore: "Archival Analysis: NGC 7293 — The Helix Nebula, historically charted as the 'Eye of God'. Formed approximately 10,600 years ago when an intermediate-mass dying star shed its gaseous envelope. Its central white dwarf emits intense ultraviolet radiation, ionizing ejected rings of glowing hydrogen and oxygen plasma. Solara navigators utilized its electromagnetic zero-point beacon to anchor the Jump Chain relay grid across this sector."
+            lore: "Archival Analysis: NGC 7293 — The Helix Nebula, historically charted as the 'Eye of God'. Formed approximately 10,600 years ago when an intermediate-mass dying star shed its gaseous envelope. Its central white dwarf emits intense ultraviolet radiation, ionizing ejected rings of glowing hydrogen and oxygen plasma."
         });
 
         let bestTarget = null;
@@ -2284,9 +2593,10 @@ class NovaFallGame {
         }
 
         const target = this.activeTelescopeTarget;
+        this.lastScannedTarget = target;
         this.telescopeScanned = true;
 
-        UI.notify('TELEMETRY ARCHIVED', `${target.name} coordinates & orbital data recorded`, 'discovery', 4000);
+        UI.notify('TELEMETRY ARCHIVED', `${target.name} — ${target.classification}`, 'discovery', 4000);
         if (this.audioManager && this.audioManager.initialized) {
             this.audioManager.playDiscoveryChime();
         }
@@ -2300,6 +2610,7 @@ class NovaFallGame {
             temperature: target.temp,
             atmosphere: target.atmosphere || 'Standard Stellar Flux',
             coordinates: coordsStr,
+            orbitalPeriod: target.period || 'Standard Orbit',
             lore: target.lore || `${target.name} telemetry synchronized with ship mainframe.`
         };
 
@@ -2311,201 +2622,211 @@ class NovaFallGame {
             this.engine.state.scannedDatabase[target.name] = dossierData;
         }
 
-        const rangerPos = new THREE.Vector3(1400, 40, -900);
-        const gatePos = new THREE.Vector3(-100, 20, 3800);
-        const orionPos = new THREE.Vector3(-6100, 8350, -28500);
-
-        if (this.navSystem) {
-            const currentLocations = this.navSystem.locations || [];
-            currentLocations.push(
-                { id: 'ranger_outpost', name: 'RANGER OUTPOST', pos: rangerPos, type: 'Station', color: '#ffaa00', radius: 6, status: 'Fuel & Boost Scavenge' },
-                { id: 'gate_ax7', name: 'GATE AX-7', pos: gatePos, type: 'Jump Chain', color: '#00ffcc', radius: 7, status: 'Exit Gate Locked' },
-                { id: 'orions_belt', name: "ORION'S BELT", pos: orionPos, type: 'Constellation', color: '#00d4ff', radius: 15, status: 'Deep Space Nav Fix' }
-            );
-            this.navSystem.setLocations(currentLocations);
+        // Bind dossier AI analysis button & FRIDAY speech STRICTLY to the exact targeted object!
+        const loreBtn = document.getElementById('dossier-lore-btn');
+        if (loreBtn) {
+            loreBtn.onclick = (e) => {
+                e.stopPropagation();
+                this.triggerHelixLoreAnalysis(target);
+            };
         }
 
-        // Ensure Star Map is permanently unlocked
-        this.engine.state.mapUnlocked = true;
+        const summarySpoken = `${target.name}: ${target.classification.toLowerCase()}. Temperature ${target.temp}. ${(target.lore || '').split('.')[0]}.`;
+        FridayVoice.speak(summarySpoken);
 
-        // NO AUTO-EXIT: The telescope stays open so the player can scan multiple planets,
-        // zoom in/out, and explore. It closes only when [ESC] or [EXIT ARRAY] is pressed.
+        // Unlock Star Map & Minimap when scanning via optional Telescope as well
+        const firstMapUnlock = !this.engine.state.mapUnlocked;
+        this.engine.state.mapUnlocked = true;
+        this.engine.state.dialogueFlags = this.engine.state.dialogueFlags || {};
+        this.engine.state.dialogueFlags.telescopeScanned = true;
+        const minimap = document.getElementById('hud-minimap');
+        if (minimap) {
+            minimap.style.display = 'flex';
+            minimap.classList.add('visible');
+        }
+        if (firstMapUnlock) {
+            UI.notify('STAR MAP ONLINE', 'System charted! Press [M] to zoom/pan Star Map, or [ESC] to proceed to Gate AX-7.', 'discovery', 5000);
+        }
     }
 
     completeObservatoryAndLaunch() {
-        if (this._telescopeCleanup) this._telescopeCleanup();
+        if (this._telescopeCleanup) {
+            this._telescopeCleanup();
+            this._telescopeCleanup = null;
+        }
 
-        this.ship.docked = false;
         const obsPos = this.observatory.getPosition();
-        this.ship.position.copy(obsPos).add(new THREE.Vector3(0, 40, 140));
+        this.ship.undock(obsPos.clone().add(new THREE.Vector3(0, 40, 140)), this.ship.quaternion.clone());
         this.ship.velocity.set(0, 0, -50);
         this.ship._updateMesh();
 
         this.engine.input.setMode('flight');
         this.engine.input.exitPointerLock();
 
-        this.engine.state.mission = '1.3';
+        this.engine.state.mission = '1.7';
         this.engine.state.mapUnlocked = true;
-        if (this.storyManager) {
-            this.storyManager.startChapter1Mission1_3();
+        this.engine.state.gateRepaired = true;
+        if (this.disabledGate) {
+            this.disabledGate.setState('active');
         }
-        const rangerPos = this.rangerOutpostStation ? this.rangerOutpostStation.getPosition() : new THREE.Vector3(1600, 40, -1100);
+        if (this.storyManager) {
+            this.storyManager.startChapter1Mission1_7();
+        }
+        const gatePos = this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(-4915, 20, -3442);
 
         if (this.navSystem) {
-            this.navSystem.autoTarget = { name: 'ABANDONED RANGER OUTPOST', pos: rangerPos, type: 'Structure' };
+            this.navSystem.autoTarget = { name: 'GATE AX-7', pos: gatePos, type: 'Jump Chain' };
             this.navSystem.mode = 'auto';
             this.navSystem.manualTarget = null;
         }
 
         UI.updateMissionTracker(
-            'MISSION 1.3',
-            'Travel to Abandoned Ranger Outpost to scavenge fuel & boost thrusters',
-            'ABANDONED RANGER OUTPOST',
-            this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 12.4,
+            'MISSION 1.7',
+            'Use Star Map [M] to reach Jump Gate AX-7 & warp to Chapter 2',
+            'GATE AX-7',
+            this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 6.0,
             'MISSION'
         );
 
-        UI.notify('MISSION UPDATE', 'Destination Set: ABANDONED RANGER OUTPOST', 'info', 4000);
+        UI.notify('STAR MAP & GATE AX-7 ONLINE', 'Exit Jump Gate AX-7 is active! Open Star Map [M] and fly to Gate AX-7.', 'discovery', 5500);
         UI.show('hud');
         UI.show('controls-hint');
-        UI.setText('controls-hint', 'CLICK FOR MOUSE | [W/A/S/D] FLY | [SHIFT] BOOST | [F] SCAN | [I] AI LORE | [M] MAP');
+        UI.setText('controls-hint', '[M] STAR MAP | [W/A/S/D] FLY TO GATE AX-7 | [SHIFT] BOOST | [R] COCKPIT');
     }
 
     _dockAtRangerOutpost() {
-        if (this.ship.docked) return;
+        if (this.ship.docked || this._landingSequence) return;
 
-        UI.notify('DOCKING', 'Connecting to Ranger Outpost Scavenge Bay...', 'info', 2000);
-        if (this.audioManager && this.audioManager.initialized) {
-            this.audioManager.playDockingSound();
-        }
+        this._landShipAtStation(this.rangerOutpostStation, 'Aligning ship to Ranger Outpost repair bay...', () => {
+            const dockingOverlay = document.getElementById('docking-overlay');
+            if (dockingOverlay) dockingOverlay.classList.add('visible');
 
-        this.ship.dock();
-        this.engine.input.setMode('ui');
-        this.engine.input.exitPointerLock();
-        UI.hide('controls-hint');
+            setTimeout(() => {
+                if (dockingOverlay) dockingOverlay.classList.remove('visible');
 
-        const dockingOverlay = document.getElementById('docking-overlay');
-        if (dockingOverlay) dockingOverlay.classList.add('visible');
-
-        setTimeout(() => {
-            if (dockingOverlay) dockingOverlay.classList.remove('visible');
-
-            const convo = {
-                speaker: 'FRIDAY [AI]',
-                portrait: '💠',
-                nodes: [
-                    {
-                        text: "Scavenge bay docking confirmed. Outpost emergency power reserves accessible."
-                    },
-                    {
-                        speaker: 'ELYRAAN',
-                        portrait: '👨‍🚀',
-                        text: "Look at this hardware—Mark-IV military boost capacitors, titanium alloy plates, and high-purity deuterium fuel."
-                    },
-                    {
-                        speaker: 'FRIDAY [AI]',
-                        portrait: '💠',
-                        text: "Synchronize the salvaged modules with our damaged ship components to restore hull integrity and boost capacity to 100%."
+                const convo = {
+                    speaker: 'FRIDAY [AI]',
+                    portrait: '💠',
+                    nodes: [
+                        {
+                            text: "Outpost repair gantry connected. Spare titanium patches, welding torches, and deuterium fuel reserves are ready inside."
+                        },
+                        {
+                            speaker: 'ELIRON',
+                            portrait: '👨‍🚀',
+                            text: "Alright, I'm heading inside the engineering bay to patch the fractures, calibrate the manifold, and refill our fuel."
+                        },
+                        {
+                            speaker: 'FRIDAY [AI]',
+                            portrait: '💠',
+                            text: "Watch your step around the cracked hull seam. Seal the hull first, calibrate pressure to 320 to 360 kilopascals, then fill the deuterium tank."
+                        }
+                    ],
+                    onEnd: () => {
+                        this.openRangerRepairModal();
                     }
-                ],
-                onEnd: () => {
-                    this.openRangerRepairModal();
-                }
-            };
+                };
 
-            this.dialogueSystem.startConversation(convo);
-        }, 1200);
+                this.dialogueSystem.startConversation(convo);
+            }, 850);
+        });
     }
 
     openRangerRepairModal() {
-        const modal = document.getElementById('ranger-repair-modal');
-        const installBtn = document.getElementById('btn-install-scavenge');
-        const feedback = document.getElementById('repair-feedback');
-        const closeBtn = document.getElementById('close-repair-btn');
+        const outpostPos = this.rangerOutpostStation
+            ? this.rangerOutpostStation.getPosition()
+            : (this.rangerOutpost ? this.rangerOutpost.position.clone() : new THREE.Vector3(3810, 40, -2200));
 
-        if (!modal) return;
-        modal.style.display = 'block';
-        if (feedback) feedback.style.display = 'none';
-
-        const doRepair = () => {
-            if (feedback) {
-                feedback.style.display = 'block';
-                feedback.textContent = 'SYNCHRONIZING MODULES... ALL SYSTEMS 100% OPERATIONAL!';
-            }
-
-            // Restore ship stats to 100%
-            this.engine.state.ship.hull = 100;
-            this.engine.state.ship.fuel = 100;
-            this.engine.state.ship.boostMultiplier = 4.5;
-            this.engine.state.powerRoutingUnlocked = true;
-            if (this.ship) this.ship.powerRoutingUnlocked = true;
-            if (this.ship && this.ship.systems) {
-                this.ship.systems.repairAll(100);
-            }
-
-            if (this.audioManager && this.audioManager.initialized) {
-                this.audioManager.playDiscoveryChime();
-            }
-
-            // Advance Mission to 1.4
-            this.engine.state.mission = '1.4';
-            if (this.storyManager) {
-                this.storyManager.startChapter1Mission1_4();
-            }
-
-            const satPos = this.relaySatellite ? this.relaySatellite.getPosition() : new THREE.Vector3(1950, 110, 650);
-            if (this.navSystem) {
-                this.navSystem.autoTarget = { name: 'DRIFTING RELAY SATELLITE', pos: satPos, type: 'Satellite' };
-                this.navSystem.mode = 'auto';
-                this.navSystem.manualTarget = null;
-            }
-
-            UI.updateMissionTracker(
-                'MISSION 1.4',
-                'Align Drifting Relay Satellite and restore station communications',
-                'DRIFTING RELAY SATELLITE',
-                this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 8.5,
-                'MISSION'
-            );
-
-            setTimeout(() => {
-                modal.style.display = 'none';
-                if (installBtn) installBtn.removeEventListener('click', doRepair);
-                if (closeBtn) closeBtn.removeEventListener('click', onClose);
-
-                // Undock ship safely into space
-                this.ship.docked = false;
-                const outpostPos = this.rangerOutpostStation ? this.rangerOutpostStation.getPosition() : (this.rangerOutpost ? this.rangerOutpost.position : new THREE.Vector3(1400, 40, -900));
-                this.ship.position.copy(outpostPos).add(new THREE.Vector3(0, 30, 140));
+        const undockOutpost = () => {
+            if (this.ship) {
+                this.ship.undock(outpostPos.clone().add(new THREE.Vector3(0, 30, 140)), this.ship.quaternion.clone());
                 this.ship.velocity.set(0, 0, -50);
                 this.ship._updateMesh();
-
-                this.engine.input.setMode('flight');
-                this.engine.input.exitPointerLock();
-
-                UI.notify('UPGRADES INSTALLED', 'Hull & Fuel restored to 100% — Boost Capacitors online!', 'discovery', 5000);
-                UI.notify('SUBSYSTEM UNLOCKED', 'Power Routing [1] Engines, [2] Cooling, [3] Sensors, [4] Shields Online!', 'discovery', 6000);
-                UI.notify('NEW OBJECTIVE', 'Plot intercept course to Drifting Relay Satellite', 'info', 4000);
-
-                UI.show('hud');
-                UI.show('controls-hint');
-                UI.setText('controls-hint', 'CLICK TO CAPTURE MOUSE | [W/A/S/D] FLY | [SHIFT] BOOST | [M] STAR MAP');
-            }, 1800);
+            }
+            if (this.interactionSystem) this.interactionSystem.cooldown = 3.0;
+            this.engine.input.setMode('flight');
+            this.engine.input.exitPointerLock();
+            UI.show('hud');
+            UI.show('controls-hint');
         };
 
-        const onClose = () => {
-            modal.style.display = 'none';
-            if (installBtn) installBtn.removeEventListener('click', doRepair);
-            if (closeBtn) closeBtn.removeEventListener('click', onClose);
-            this._undock();
-        };
+        this.repair2DMiniGame = new ShipRepair2DMiniGame({
+            audioManager: this.audioManager,
+            onComplete: () => {
+                // Restore ship stats & fix damaged starboard thruster imbalance
+                this.engine.state.ship.hull = 100;
+                this.engine.state.ship.fuel = 100;
+                this.engine.state.ship.heat = 0;
+                this.engine.state.ship.boostMultiplier = 4.5;
+                this.engine.state.powerRoutingUnlocked = true;
+                if (this.ship) {
+                    this.ship.powerRoutingUnlocked = true;
+                    this.ship.thrusterImbalance = false;
+                }
+                if (this.ship && this.ship.systems) {
+                    this.ship.systems.repairAll(100);
+                }
 
-        if (installBtn) {
-            installBtn.addEventListener('click', doRepair);
-        }
-        if (closeBtn) {
-            closeBtn.addEventListener('click', onClose);
-        }
+                // Advance Mission to 1.3 (Relay Satellite before Observatory scan)
+                this.engine.state.mission = '1.3';
+                this.engine.state.mapUnlocked = false;
+                if (this.storyManager) {
+                    this.storyManager.startChapter1Mission1_3();
+                }
+
+                const satPos = this.relaySatellite ? this.relaySatellite.getPosition() : new THREE.Vector3(1950, 110, 650);
+                if (this.navSystem) {
+                    this.navSystem.autoTarget = { name: 'DRIFTING RELAY SATELLITE', pos: satPos, type: 'Satellite' };
+                    this.navSystem.mode = 'auto';
+                    this.navSystem.manualTarget = null;
+                }
+
+                undockOutpost();
+
+                UI.updateMissionTracker(
+                    'MISSION 1.3',
+                    'Locate Drifted Relay Satellite and pilot it back into orbit',
+                    'DRIFTING RELAY SATELLITE',
+                    this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 3.4,
+                    'MISSION'
+                );
+
+                UI.notify('SHIP REPAIRED', 'Hull & Fuel 100% — Power Routing [1–4] online!', 'discovery', 5000);
+                UI.setText('controls-hint', 'CLICK FOR MOUSE | [W/A/S/D] FLY | [SHIFT] BOOST | [1-4] POWER ROUTING');
+
+                setTimeout(() => {
+                    this.dialogueSystem.startConversation({
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        nodes: [
+                            {
+                                text: "Repairs verified! Hull integrity, fuel tank, and power routing are all back at 100 percent."
+                            },
+                            {
+                                text: "Next, you need to fly to The Observatory and scan the Aurelia system so we can put all the planets onto your Star Map. Until then, your map stays offline."
+                            },
+                            {
+                                speaker: 'ELIRON',
+                                portrait: '👨‍🚀',
+                                text: "Got it, setting course for The Observatory now."
+                            },
+                            {
+                                speaker: 'FRIDAY [AI]',
+                                portrait: '💠',
+                                text: "Hold on, Observatory radar has zero signal! Its Relay Satellite drifted out of orbit. Head to the drifted satellite first and guide it back into its orbital range."
+                            }
+                        ]
+                    });
+                }, 700);
+            },
+            onCancel: () => {
+                undockOutpost();
+                UI.notify('REPAIR ABORTED', 'Dock again at Ranger Outpost [E] to finish ship repairs.', 'warning', 3500);
+                UI.setText('controls-hint', '[W/A/S/D] THRUST | [SHIFT] BOOST | [E] DOCK AT RANGER OUTPOST');
+            }
+        });
+
+        this.repair2DMiniGame.start();
     }
 
     _startSatelliteRemotePiloting() {
@@ -2527,23 +2848,42 @@ class NovaFallGame {
                 portrait: '\u{1F4A0}',
                 nodes: [
                     {
-                        text: "Direct remote quantum uplink established. Milano ship locked to station-keeping mode."
+                        text: "Direct remote uplink established, and the Milano is holding position."
                     },
                     {
-                        text: "Camera switching to third-person drone view. Use [W/A/S/D] to pilot the satellite into the glowing orbital alignment bracket (radius 20 m)."
+                        text: "Fly the satellite just like your ship using W, A, S, and D, plus Space and C for height. Guide it into the glowing cyan orbit ring and press E to lock it in."
                     },
                     {
-                        speaker: 'ELYRAAN',
+                        speaker: 'ELIRON',
                         portrait: '\u{1F9B8}\u200D\u2642\uFE0F',
-                        text: "RCS thrusters responding. Milano holding position. Commencing remote orbital burn — I've got the satellite."
+                        text: "Thrusters responding smoothly. Guiding the satellite back into orbit now!"
                     }
                 ],
                 onEnd: () => {
                     this.satellitePilotingActive = true;
-                    if (this.relaySatellite) this.relaySatellite.remotePiloting = true;
-                    // Switch camera to satellite drone view
-                    this._satCameraOffset = new THREE.Vector3(0, 12, 28);
-                    UI.setText('controls-hint', '[ REMOTE DRONE LINK ] [W/A/S/D] PILOT SATELLITE — ALIGN TO CYAN BRACKET');
+                    if (this.relaySatellite) {
+                        if (this.relaySatellite.initRemotePiloting) {
+                            this.relaySatellite.initRemotePiloting();
+                        } else {
+                            this.relaySatellite.remotePiloting = true;
+                        }
+                    }
+                    if (this.camera) {
+                        this.camera.userData.cinematic = true;
+                    }
+                    if (this.navSystem && this.relaySatellite) {
+                        this.navSystem.autoTarget = {
+                            name: 'SATELLITE ORBIT TARGET',
+                            pos: this.relaySatellite.getSlotPosition(),
+                            type: 'Orbit Slot'
+                        };
+                        this.navSystem.mode = 'auto';
+                    }
+                    this.engine.input.setMode('flight');
+                    if (this.engine.canvas) {
+                        this.engine.input.requestPointerLock(this.engine.canvas);
+                    }
+                    UI.setText('controls-hint', '[ SATELLITE FLIGHT ] [MOUSE] STEER · [W/S] FWD/BACK · [A/D] LEFT/RIGHT · [SPACE] BRAKE (NO BOOST) — FLY TO CYAN RING');
                     UI.show('controls-hint');
                 }
             });
@@ -2553,63 +2893,74 @@ class NovaFallGame {
     _updateSatelliteRemotePiloting(dt) {
         if (!this.satellitePilotingActive || !this.relaySatellite) return;
 
-        // Keep Milano ship frozen
+        // Keep Milano ship frozen while flying the satellite
         if (this.ship) {
             this.ship.velocity.set(0, 0, 0);
             this.ship._inputLocked = true;
         }
 
-        // Read input exclusively for satellite (WASD handling)
-        let dx = 0, dz = 0, dy = 0;
-        if (this.engine.input.isDown('KeyW') || this.engine.input.isDown('ArrowUp'))    dz -= 1;
-        if (this.engine.input.isDown('KeyS') || this.engine.input.isDown('ArrowDown'))  dz += 1;
-        if (this.engine.input.isDown('KeyA') || this.engine.input.isDown('ArrowLeft'))  dx -= 1;
-        if (this.engine.input.isDown('KeyD') || this.engine.input.isDown('ArrowRight')) dx += 1;
-        if (this.engine.input.isDown('Space'))                                          dy += 1;
-        if (this.engine.input.isDown('ShiftLeft') || this.engine.input.isDown('KeyC'))  dy -= 1;
-
-        if (this.relaySatellite.applyRemotePiloting) {
-            this.relaySatellite.applyRemotePiloting(dx, dy, dz, dt);
+        // Fly satellite using identical Explorer ship controls (W/S fwd/back, A/D left/right, Mouse steer, Space brake — NO boost)
+        if (this.relaySatellite.applyShipControls) {
+            this.relaySatellite.applyShipControls(dt, this.engine.input);
         }
 
-        // Camera: smooth third-person trailing camera behind satellite
+        // Stable ship-style third-person chase camera behind the satellite
         if (this.camera && this.relaySatellite) {
+            this.camera.userData.cinematic = true;
             const satPos = this.relaySatellite.group.position;
-            const offset = new THREE.Vector3(0, 10.0, 26.0);
-            const desiredCam = satPos.clone().add(offset);
-            this.camera.position.lerp(desiredCam, dt * 6.0);
-            // Look slightly ahead of satellite toward alignment bracket slot
-            const lookTarget = satPos.clone().lerp(this.relaySatellite.targetSlot, 0.2);
-            lookTarget.y += 2.0;
+            const satQuat = this.relaySatellite.quaternion || this.relaySatellite.group.quaternion;
+            const satFwd = typeof this.relaySatellite.getForward === 'function'
+                ? this.relaySatellite.getForward()
+                : new THREE.Vector3(0, 0, -1).applyQuaternion(satQuat).normalize();
+
+            const desiredCam = new THREE.Vector3(0, 5.5, 24.0)
+                .applyQuaternion(satQuat)
+                .add(satPos);
+            this.camera.position.lerp(desiredCam, Math.min(dt * 10.0, 1.0));
+
+            const lookTarget = satPos.clone()
+                .addScaledVector(satFwd, 35.0)
+                .add(new THREE.Vector3(0, 1.0, 0));
             this.camera.lookAt(lookTarget);
         }
 
+        const slotRadius = this.relaySatellite.slotRadius || 24.0;
         const distToSlot = this.relaySatellite.group.position.distanceTo(this.relaySatellite.targetSlot);
 
-        if (distToSlot < 22.0) {
-            // Magnetically lock into slot (< 22m)
-            this.relaySatellite.group.position.lerp(this.relaySatellite.targetSlot, dt * 8.0);
+        if (distToSlot <= slotRadius) {
             if (this.relaySatellite.velocity) {
-                this.relaySatellite.velocity.multiplyScalar(0.7);
+                this.relaySatellite.velocity.multiplyScalar(0.85);
+            }
+            if (!this.relaySatellite.inAlignmentSlot) {
+                UI.showPrompt('Press <kbd>E</kbd> to Lock Satellite into Orbit');
             }
             this.relaySatellite.inAlignmentSlot = true;
-            UI.setText('controls-hint', '🔒 ORBITAL ALIGNMENT LOCKED — PRESS [ Y ] TO ENERGIZE RELAY ARRAY');
-            if (this.engine.input.isPressed('KeyY') || this.engine.input.isPressed('KeyE')) {
+            UI.setText('controls-hint', '🛰️ SATELLITE IN ORBIT ZONE — PRESS [ E ] TO LOCK INTO ORBIT & SEND SIGNAL');
+            if (this.engine.input.isPressed('KeyE') || this.engine.input.isPressed('KeyY')) {
                 this._energizeSatellite();
             }
         } else {
+            if (this.relaySatellite.inAlignmentSlot) {
+                UI.hidePrompt();
+            }
             this.relaySatellite.inAlignmentSlot = false;
-            UI.setText('controls-hint', `[ DRONE LINK ] ALIGN SATELLITE TO GLOWING BRACKET — RANGE: ${Math.round(distToSlot)} M`);
+            UI.setText('controls-hint', `[ SATELLITE FLIGHT ] [MOUSE] STEER · [W/S] FWD/BACK · [A/D] LEFT/RIGHT · [SPACE] BRAKE — TARGET: ${Math.round(distToSlot)} M`);
         }
     }
 
     _endSatellitePiloting() {
         this.satellitePilotingActive = false;
-        // Restore ship input
+        if (this.relaySatellite) {
+            this.relaySatellite.remotePiloting = false;
+        }
+        UI.hidePrompt();
+        // Hand camera and flight input cleanly back to Milano ship
+        if (this.camera) {
+            this.camera.userData.cinematic = false;
+        }
         if (this.ship) {
             this.ship._inputLocked = false;
         }
-        // Camera returns to normal third-person ship view on next frame (handled by _updateCamera)
         this.engine.input.setMode('flight');
         UI.show('controls-hint');
         UI.setText('controls-hint', '[W/A/S/D] THRUST | [SHIFT] BOOST | [M] MAP');
@@ -2633,55 +2984,299 @@ class NovaFallGame {
                 portrait: '💠',
                 nodes: [
                     {
-                        text: "Relay network synchronized! Expansive spherical shockwave radiating across the Aurelia System. Sector relay grid is now 100% ONLINE."
+                        text: "Relay satellite locked into orbit! Wait — the relay link is aligned, but sector-wide grid power is completely dead."
                     },
                     {
-                        speaker: 'ELYRAAN',
+                        speaker: 'ELIRON',
                         portrait: '👨‍🚀',
-                        text: "Telemetry handshake confirmed. Did the pulse reach the Jump Gate?"
+                        text: "No power? Then The Observatory can't receive telemetry either. Where does the system get its main power?"
                     },
                     {
                         speaker: 'FRIDAY [AI]',
                         portrait: '💠',
-                        text: "Affirmative. Jump Gate AX-7 has received the reactivation handshake. High-energy conduits powered on. Plotting transit course to Gate AX-7."
+                        text: "Three Dyson Solar Power Plants orbit safely around Aurelia Star, wirelessly feeding Gate RX-7 and the Observatory. Fly to Collectors Alpha, Beta, and Gamma and power all three back on!"
                     }
                 ],
                 onEnd: () => {
-                    // Power on Gate AX-7
-                    if (this.disabledGate) {
-                        this.disabledGate.setState('active');
-                    }
-                    this.engine.state.gateRepaired = true;
-                    this.engine.state.mission = '1.5';
+                    this.engine.state.mission = '1.4';
                     if (this.storyManager) {
-                        this.storyManager.startChapter1Mission1_5();
+                        this.storyManager.startChapter1Mission1_4();
                     }
 
-                    const gatePos = this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(-100, 20, 3800);
+                    const firstPlant = this.solarPlants && this.solarPlants[0];
+                    const firstPos = firstPlant ? firstPlant.getPosition() : new THREE.Vector3(2500, 40, -4900);
                     if (this.navSystem) {
-                        this.navSystem.autoTarget = { name: 'GATE AX-7', pos: gatePos, type: 'Jump Chain' };
+                        this.navSystem.autoTarget = {
+                            name: firstPlant ? firstPlant.config.name : 'SOLAR POWER PLANT ALPHA',
+                            pos: firstPos,
+                            type: 'Solar Power Plant'
+                        };
                         this.navSystem.mode = 'auto';
                         this.navSystem.manualTarget = null;
                     }
 
-                    const distKm = this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 15.0;
+                    const distKm = this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 23.0;
                     UI.updateMissionTracker(
-                        'MISSION 1.5',
-                        'Navigate to Jump Gate AX-7 and transit to Solara',
-                        'GATE AX-7',
+                        'MISSION 1.4',
+                        'Activate Dyson Solar Power Plants (0/3)',
+                        firstPlant ? firstPlant.config.name : 'SOLAR POWER PLANT ALPHA',
                         distKm,
                         'MISSION'
                     );
 
-                    UI.notify('RELAY ONLINE', 'Sector network restored — Jump Gate AX-7 activated!', 'discovery', 5000);
-                    UI.notify('NEW OBJECTIVE', 'Plot transit course to Jump Gate AX-7', 'info', 4000);
-                    UI.setText('controls-hint', 'FLY TO GATE AX-7');
+                    UI.notify('MISSION 1.4 — DYSON SOLAR GRID', 'Activate all 3 Solar Power Plants orbiting Aurelia Star! Approaching Alpha.', 'discovery', 5500);
+                    UI.setText('controls-hint', 'FLY TO SOLAR POWER PLANT ALPHA [E] | [SHIFT] BOOST | [R] COCKPIT VIEW');
                     if (this.audioManager && this.audioManager.initialized) {
                         this.audioManager.playDiscoveryChime();
                     }
                 }
             });
         }, 1200);
+    }
+
+    _openSolarPlantMiniGame(plant) {
+        if (!plant || plant.activated || this._solarMiniGameActive) return;
+        this._solarMiniGameActive = true;
+
+        if (this.ship) {
+            this.ship.velocity.set(0, 0, 0);
+            this.ship._inputLocked = true;
+        }
+        this.engine.input.setMode('ui');
+        this.engine.input.exitPointerLock();
+        UI.hidePrompt();
+
+        const restoreFlight = () => {
+            this._solarMiniGameActive = false;
+            if (this.ship) {
+                this.ship._inputLocked = false;
+            }
+            if (this.interactionSystem) this.interactionSystem.cooldown = 1.5;
+            this.engine.input.setMode('flight');
+            UI.show('hud');
+            UI.show('controls-hint');
+        };
+
+        const mg = new SolarPlantMiniGame({
+            type: plant.config.miniGameType,
+            plantName: plant.config.name,
+            audioManager: this.audioManager,
+            onComplete: () => {
+                restoreFlight();
+                plant.activate();
+                if (!this._solarActivationOrder) this._solarActivationOrder = [];
+                if (!this._solarActivationOrder.includes(plant)) {
+                    this._solarActivationOrder.push(plant);
+                }
+                const doneCount = this.solarPlants ? this.solarPlants.filter(p => p.activated).length : 3;
+                const nextPlant = this.solarPlants ? this.solarPlants.find(p => !p.activated) : null;
+
+                UI.notify('COLLECTOR ONLINE', `${plant.config.name} activated (${doneCount}/3)!`, 'discovery', 4000);
+
+                if (nextPlant) {
+                    if (this.navSystem) {
+                        this.navSystem.autoTarget = { name: nextPlant.config.name, pos: nextPlant.getPosition(), type: 'Solar Power Plant' };
+                        this.navSystem.mode = 'auto';
+                    }
+                    UI.updateMissionTracker(
+                        'MISSION 1.4',
+                        `Activate Dyson Solar Power Plants (${doneCount}/3)`,
+                        nextPlant.config.name,
+                        this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 5.8,
+                        'MISSION'
+                    );
+                    UI.setText('controls-hint', `NEXT COLLECTOR: ${nextPlant.config.name} (~25s FLIGHT) | [SHIFT] BOOST`);
+                    FridayVoice.speak(`Collector online! Proceed to ${nextPlant.config.name.toLowerCase()} next.`);
+                } else {
+                    // All 3 Solar Power Plants online -> 10s Blender 3D Thor/Nidavellir Plasma Cutscene + instant Gate RX-7 power!
+                    this._playDysonBeamCutscene();
+                }
+            },
+            onCancel: () => {
+                restoreFlight();
+                UI.notify('CALIBRATION PAUSED', `Press [E] near ${plant.config.name} to resume calibration.`, 'warning', 3000);
+            }
+        });
+        mg.start();
+    }
+
+    _playDysonBeamCutscene() {
+        if (this._dysonCutsceneActive || !this.spaceScene) return;
+        this._dysonCutsceneActive = true;
+
+        if (this.ship) {
+            this.ship.velocity.set(0, 0, 0);
+            this.ship._inputLocked = true;
+            if (this.ship.viewState === 'dashboard') {
+                this._cutsceneWasCockpit = true;
+                this.ship.exitCockpitView(true);
+            }
+        }
+        this.engine.input.setMode('ui');
+        this.engine.input.exitPointerLock();
+        UI.hidePrompt();
+
+        const rx7Pos = this.gateRX7 ? this.gateRX7.getPosition() : new THREE.Vector3(-6200, 80, 6200);
+        // Clear any leftover beams before playing cutscene, and do NOT keep persistent beams in space afterwards!
+        if (this._dysonBeamsGroup) {
+            this.spaceScene.remove(this._dysonBeamsGroup);
+            this._dysonBeamsGroup = null;
+        }
+
+        // Power up Gate RX-7 directly as part of the cutscene impact!
+        if (this.gateRX7) {
+            this.gateRX7.setState('active');
+        }
+        this.gateRX7Activated = true;
+
+        const overlay = document.getElementById('solar-cutscene-overlay');
+        const video = document.getElementById('solar-forge-video');
+        const skipBtn = document.getElementById('solar-cutscene-skip-btn');
+        let finished = false;
+        let skipHandler = null;
+        let fallbackTimer = null;
+
+        const completeCutscene = () => {
+            if (finished) return;
+            finished = true;
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            if (skipHandler) window.removeEventListener('keydown', skipHandler);
+            if (skipBtn) skipBtn.removeEventListener('click', completeCutscene);
+            if (video) {
+                video.pause();
+                video.onended = null;
+                video.onerror = null;
+            }
+            if (overlay) overlay.style.display = 'none';
+
+            if (this.camera) this.camera.userData.cinematic = false;
+            if (this.ship) {
+                this.ship._inputLocked = false;
+                if (this._cutsceneWasCockpit) {
+                    this._cutsceneWasCockpit = false;
+                    this.ship.enterCockpitView(true);
+                }
+            }
+            this.engine.input.setMode('flight');
+            this._dysonCutsceneActive = false;
+
+            if (this.audioManager && this.audioManager.initialized) {
+                this.audioManager.playDiscoveryChime();
+            }
+            UI.notify('GATE RX-7 SYNCHRONIZED', 'Sector power restored! Fly to The Observatory to scan Aurelia.', 'discovery', 5000);
+            this._finishDysonSolarArrayMission();
+        };
+
+        if (overlay && video) {
+            overlay.style.display = 'block';
+            video.currentTime = 0;
+            video.onended = completeCutscene;
+            video.onerror = () => completeCutscene();
+            skipHandler = (e) => {
+                if (e.code === 'KeyT' || e.code === 'Escape') completeCutscene();
+            };
+            window.addEventListener('keydown', skipHandler);
+            if (skipBtn) skipBtn.addEventListener('click', completeCutscene);
+            fallbackTimer = setTimeout(completeCutscene, 11200);
+            const pp = video.play();
+            if (pp !== undefined) pp.catch(() => { /* fallback or click skip handles headless block cleanly */ });
+        } else {
+            completeCutscene();
+        }
+    }
+
+    _finishDysonSolarArrayMission() {
+        this.dialogueSystem.startConversation({
+            speaker: 'FRIDAY [AI]',
+            portrait: '💠',
+            nodes: [
+                {
+                    text: "Incredible! The triangular solar plasma surge blasted straight into Power Relay Gate RX-7 and brought the entire sector power grid online!"
+                },
+                {
+                    speaker: 'ELIRON',
+                    portrait: '👨‍🚀',
+                    text: "The Observatory dishes are powered up now! No stop needed at RX-7 — let's fly straight to The Observatory and integrate our Star Map!"
+                }
+            ],
+            onEnd: () => {
+                this.engine.state.mission = '1.6';
+                if (this.storyManager) {
+                    this.storyManager.startChapter1Mission1_6();
+                }
+                const obsPos = this.observatory ? this.observatory.getPosition() : new THREE.Vector3(2600, 90, 4400);
+                if (this.navSystem) {
+                    this.navSystem.autoTarget = { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
+                    this.navSystem.mode = 'auto';
+                    this.navSystem.manualTarget = null;
+                }
+                const distKm = this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 5.5;
+                UI.updateMissionTracker(
+                    'MISSION 1.6',
+                    'Dock at The Observatory & scan Aurelia system to unlock Star Map',
+                    'THE OBSERVATORY',
+                    distKm,
+                    'MISSION'
+                );
+                UI.notify('OBSERVATORY ONLINE', 'Sector power restored! Dock at The Observatory [E] to scan & unlock Star Map.', 'discovery', 5500);
+                UI.setText('controls-hint', 'FLY TO THE OBSERVATORY [E] TO DOCK & SCAN SYSTEM | [SHIFT] BOOST');
+            }
+        });
+    }
+
+    _activateGateRX7() {
+        if (this.gateRX7Activated || !this.gateRX7) return;
+        this.gateRX7Activated = true;
+        UI.hidePrompt();
+        UI.notify('GATE RX-7 SYNCHRONIZED', 'Sector grid locked — The Observatory dishes are now fully powered!', 'discovery', 4000);
+        if (this.audioManager && this.audioManager.initialized) {
+            this.audioManager.playDiscoveryChime();
+        }
+        this.gateRX7.setState('active');
+
+        setTimeout(() => {
+            this.dialogueSystem.startConversation({
+                speaker: 'FRIDAY [AI]',
+                portrait: '💠',
+                nodes: [
+                    {
+                        text: "Gate RX-7 is synchronized! Power is flooding across Aurelia — the Relay Satellite and The Observatory dishes just came online!"
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Awesome! That means The Observatory has live relay signals now. Let's scan the system!"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Dock at The Observatory, use its telescope array to chart our Star Map, and lock onto our exit Jump Gate AX-7."
+                    }
+                ],
+                onEnd: () => {
+                    this.engine.state.mission = '1.6';
+                    if (this.storyManager) {
+                        this.storyManager.startChapter1Mission1_6();
+                    }
+                    const obsPos = this.observatory ? this.observatory.getPosition() : new THREE.Vector3(621, 30, -2318);
+                    if (this.navSystem) {
+                        this.navSystem.autoTarget = { name: 'THE OBSERVATORY', pos: obsPos, type: 'Structure' };
+                        this.navSystem.mode = 'auto';
+                        this.navSystem.manualTarget = null;
+                    }
+                    const distKm = this.navSystem ? this.navSystem.getDistanceKm(this.ship.getPosition()) : 3.5;
+                    UI.updateMissionTracker(
+                        'MISSION 1.6',
+                        'Dock at The Observatory & scan Aurelia system to unlock Star Map',
+                        'THE OBSERVATORY',
+                        distKm,
+                        'MISSION'
+                    );
+                    UI.notify('OBSERVATORY POWERED', 'Relay & Observatory online! Fly to The Observatory and press [E] to dock.', 'discovery', 5000);
+                    UI.setText('controls-hint', 'FLY TO THE OBSERVATORY [E] TO DOCK & SCAN SYSTEM');
+                }
+            });
+        }, 900);
     }
 
     _alignRelaySatellite() {
@@ -2692,160 +3287,65 @@ class NovaFallGame {
         if (this._warpSequenceActive) return;
         this._warpSequenceActive = true;
 
-        UI.notify('JUMPCHAIN', 'Gate AX-7 event horizon detected — Engaging jump sequence!', 'discovery', 4000);
+        UI.notify('JUMPCHAIN', 'Gate AX-7 event horizon locked — Engaging slipstream jump!', 'discovery', 4000);
         if (this.audioManager && this.audioManager.initialized) {
             this.audioManager.playDiscoveryChime();
         }
-
-        // Step 1: Activate gate — cyan energetic rings power on
         if (this.disabledGate) {
             this.disabledGate.setState('active');
         }
-
-        // Step 2: Lock ship controls, push ship forward into gate
         if (this.ship) {
             this.ship._inputLocked = true;
             const forward = this.ship.getForward();
-            this.ship.velocity.copy(forward).multiplyScalar(180);
+            this.ship.velocity.copy(forward).multiplyScalar(220);
         }
 
-        // Step 3: Build hyperspace overlay
-        const warpOverlay = document.createElement('div');
-        warpOverlay.id = 'warp-overlay';
-        warpOverlay.style.cssText = `
-            position: fixed; inset: 0; z-index: 8000;
-            background: radial-gradient(ellipse at center, rgba(0,180,255,0) 0%, rgba(0,80,200,0) 30%);
-            pointer-events: none; opacity: 0;
-            transition: opacity 0.4s ease;
-            mix-blend-mode: screen;
-        `;
-        document.body.appendChild(warpOverlay);
+        // Reuse the Chapter 0 opening space_jump.mp4 light-tunnel warp overlay (no hexagons!)
+        const overlay = document.getElementById('video-overlay');
+        const video = document.getElementById('space-jump-video');
+        const hudEl = document.getElementById('hyperdrive-hud');
+        const titleEl = document.getElementById('hyperdrive-title');
+        const statusEl = document.getElementById('hyperdrive-status');
 
-        // Step 4: Hyperspace light streaks canvas
-        const streakCanvas = document.createElement('canvas');
-        streakCanvas.style.cssText = 'position:fixed;inset:0;z-index:8001;pointer-events:none;mix-blend-mode:screen;';
-        streakCanvas.width = window.innerWidth;
-        streakCanvas.height = window.innerHeight;
-        document.body.appendChild(streakCanvas);
-        const sCtx = streakCanvas.getContext('2d');
+        let jumpDone = false;
+        let skipHandler = null;
+        let endTimer = null;
 
-        // Step 5: Warp title text
-        const warpText = document.createElement('div');
-        warpText.style.cssText = `
-            position: fixed; inset: 0; z-index: 8002;
-            display: flex; flex-direction: column;
-            align-items: center; justify-content: center;
-            pointer-events: none; opacity: 0;
-            font-family: 'Orbitron', monospace;
-            transition: opacity 0.6s ease;
-        `;
-        warpText.innerHTML = `
-            <div style="color:#00d4ff;font-size:13px;letter-spacing:6px;margin-bottom:12px;">JUMP CHAIN TRANSIT</div>
-            <div style="color:#ffffff;font-size:38px;font-weight:900;letter-spacing:4px;text-shadow:0 0 40px #00d4ff,0 0 80px #0066ff;">GATE AX-7</div>
-            <div style="color:#00ffcc;font-size:14px;letter-spacing:3px;margin-top:14px;">SLIPSTREAM LOCKED • HYPERSPACE IN TRANSIT</div>
-        `;
-        document.body.appendChild(warpText);
-
-        let warpT = 0;
-        let warpPhase = 0; // 0=approach, 1=flash, 2=hyperspace, 3=white-out
-        const streaks = Array.from({ length: 80 }, () => ({
-            angle: Math.random() * Math.PI * 2,
-            len: 60 + Math.random() * 200,
-            speed: 2 + Math.random() * 6,
-            alpha: 0.3 + Math.random() * 0.7,
-            color: Math.random() > 0.5 ? '#00d4ff' : '#ffffff'
-        }));
-        const cx = streakCanvas.width / 2, cy = streakCanvas.height / 2;
-
-        const animateWarp = (timestamp) => {
-            warpT += 0.025;
-            const progress = Math.min(warpT / 4.0, 1.0); // Total 4-second warp sequence
-
-            // Phase transitions
-            if (warpT < 1.2) {
-                warpPhase = 0; // Approach
-            } else if (warpT < 1.8) {
-                warpPhase = 1; // Flash
-            } else if (warpT < 3.6) {
-                warpPhase = 2; // Hyperspace
-            } else {
-                warpPhase = 3; // White-out
+        const finishJump = () => {
+            if (jumpDone) return;
+            jumpDone = true;
+            if (endTimer) clearTimeout(endTimer);
+            if (skipHandler) window.removeEventListener('keydown', skipHandler);
+            if (video) {
+                video.pause();
+                video.onended = null;
+                video.onerror = null;
             }
-
-            // Draw streaks
-            sCtx.clearRect(0, 0, streakCanvas.width, streakCanvas.height);
-
-            if (warpPhase >= 1) {
-                const intensity = warpPhase === 1 ? (warpT - 1.2) / 0.6
-                    : warpPhase === 2 ? 1.0
-                    : Math.max(0, 1 - (warpT - 3.6) / 0.4);
-
-                streaks.forEach(s => {
-                    const speedMult = warpPhase === 2 ? (1 + (warpT - 1.8) * 1.5) : 1.0;
-                    const len = s.len * speedMult * intensity;
-                    const x1 = cx + Math.cos(s.angle) * 20;
-                    const y1 = cy + Math.sin(s.angle) * 20;
-                    const x2 = cx + Math.cos(s.angle) * (20 + len);
-                    const y2 = cy + Math.sin(s.angle) * (20 + len);
-                    sCtx.beginPath();
-                    sCtx.moveTo(x1, y1);
-                    sCtx.lineTo(x2, y2);
-                    sCtx.strokeStyle = s.color;
-                    sCtx.globalAlpha = s.alpha * intensity;
-                    sCtx.lineWidth = warpPhase === 2 ? 2.5 : 1.5;
-                    sCtx.stroke();
-                });
-                sCtx.globalAlpha = 1.0;
-            }
-
-            // Background wash
-            const bgAlpha = warpPhase === 0 ? 0
-                : warpPhase === 1 ? (warpT - 1.2) / 0.6 * 0.55
-                : warpPhase === 2 ? 0.55 + (warpT - 1.8) * 0.1
-                : Math.min(1.0, (warpT - 3.6) / 0.4);
-
-            warpOverlay.style.opacity = Math.min(1.0, bgAlpha);
-            warpOverlay.style.background = warpPhase === 3
-                ? `rgba(255,255,255,${Math.min(1.0, (warpT - 3.6) / 0.4)})`
-                : `radial-gradient(ellipse at center, rgba(0,120,255,${bgAlpha * 0.6}) 0%, rgba(0,20,80,${bgAlpha}) 100%)`;
-
-            // Show text in hyperspace
-            if (warpPhase === 2 && warpT > 2.2) {
-                warpText.style.opacity = Math.min(1.0, (warpT - 2.2) / 0.5).toString();
-            }
-
-            // Boost ship velocity
-            if (this.ship && warpPhase === 2) {
-                const boostVel = this.ship.getForward().multiplyScalar(450 + warpT * 80);
-                this.ship.velocity.lerp(boostVel, 0.08);
-            }
-
-            if (warpT < 4.0) {
-                requestAnimationFrame(animateWarp);
-            } else {
-                // Clean up overlay elements
-                warpOverlay.remove();
-                streakCanvas.remove();
-                warpText.remove();
-                // Fire chapter transition
-                this.engine.emit('chapter1-complete');
-                this._warpSequenceActive = false;
-            }
+            if (hudEl) hudEl.style.opacity = '0';
+            if (overlay) overlay.style.display = 'none';
+            this._warpSequenceActive = false;
+            this.engine.emit('chapter1-complete');
         };
 
-        // Camera FOV warp compression
-        if (this.camera) {
-            const compressFov = () => {
-                if (!this._warpSequenceActive) return;
-                this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 22, 0.04);
-                this.camera.updateProjectionMatrix();
-                requestAnimationFrame(compressFov);
-            };
-            setTimeout(compressFov, 1200);
-        }
+        if (overlay && video) {
+            overlay.style.display = 'block';
+            if (titleEl) titleEl.textContent = 'JUMPCHAIN TRANSIT // GATE AX-7';
+            if (statusEl) statusEl.textContent = 'DEPARTING AURELIA SECTOR // OUTER BINARY BOUNDARY';
+            if (hudEl) hudEl.style.opacity = '1';
 
-        // Start warp animation after 1.2s of approach
-        setTimeout(() => requestAnimationFrame(animateWarp), 800);
+            video.currentTime = 0;
+            video.onended = finishJump;
+            video.onerror = finishJump;
+            skipHandler = (e) => {
+                if (e.code === 'KeyT' || e.code === 'Escape') finishJump();
+            };
+            window.addEventListener('keydown', skipHandler);
+            endTimer = setTimeout(finishJump, 4800);
+            const pp = video.play();
+            if (pp !== undefined) pp.catch(() => { /* fallback timer finishes transition cleanly */ });
+        } else {
+            finishJump();
+        }
     }
 
     _undock() {
@@ -2864,6 +3364,10 @@ class NovaFallGame {
         }
 
         // Restore input mode and UI
+        if (this._telescopeCleanup) {
+            this._telescopeCleanup();
+            this._telescopeCleanup = null;
+        }
         this.engine.input.setMode('flight');
         this.engine.input.exitPointerLock();
 
@@ -3003,9 +3507,16 @@ class NovaFallGame {
         if (!this.ship) return;
 
         const minimap = document.getElementById('hud-minimap');
-        if (minimap && minimap.style.display !== 'flex') {
-            minimap.style.display = 'flex';
-            minimap.classList.add('visible');
+        if (minimap) {
+            if (this.engine.state.mapUnlocked) {
+                if (minimap.style.display !== 'flex') {
+                    minimap.style.display = 'flex';
+                    minimap.classList.add('visible');
+                }
+            } else {
+                minimap.style.display = 'none';
+                minimap.classList.remove('visible');
+            }
         }
 
         const activeTarget = this.navSystem ? this.navSystem.getActiveTarget() : null;
@@ -3065,7 +3576,7 @@ class NovaFallGame {
             const cx = w / 2;
             const cy = h / 2;
             const radarRadius = w / 2 - 6;
-            const scale = radarRadius / 5000; // 5000m range
+            const scale = radarRadius / 18000; // 18km range for expanded solar system
 
             ctx.clearRect(0, 0, w, h);
 
@@ -3162,9 +3673,12 @@ class NovaFallGame {
                 drawBlip(this.rangerOutpost.position, '#ffaa00', 3.5, 'RANGER', targetName.includes('RANGER'));
             }
 
-            // Draw Gate AX-7
+            // Draw Gate RX-7 & Gate AX-7
+            if (this.gateRX7) {
+                drawBlip(this.gateRX7.getPosition(), '#ffaa00', 4.0, 'GATE RX-7', targetName.includes('RX-7'));
+            }
             if (this.disabledGate) {
-                drawBlip(this.disabledGate.getPosition(), '#ffd700', 4.5, 'GATE AX-7', targetName.includes('GATE'));
+                drawBlip(this.disabledGate.getPosition(), '#ffd700', 4.5, 'GATE AX-7', targetName.includes('AX-7') || targetName.includes('GATE'));
             }
 
             // Draw Ship player marker at center
@@ -3190,9 +3704,15 @@ class NovaFallGame {
         if (waypointsContainer && camera) {
             const waypoints = [
                 { 
+                    pos: this.gateRX7 ? this.gateRX7.getPosition() : null, 
+                    name: 'GATE RX-7', 
+                    isTarget: targetName.includes('RX-7'), 
+                    color: 'gold' 
+                },
+                { 
                     pos: this.disabledGate ? this.disabledGate.getPosition() : null, 
                     name: 'GATE AX-7', 
-                    isTarget: targetName.includes('GATE'), 
+                    isTarget: targetName.includes('AX-7') || (targetName.includes('GATE') && !targetName.includes('RX-7')), 
                     color: 'gold' 
                 },
                 { 
@@ -3214,9 +3734,11 @@ class NovaFallGame {
                     color: 'gold' 
                 },
                 {
-                    pos: this.relaySatellite ? this.relaySatellite.getPosition() : null,
-                    name: 'RELAY SATELLITE',
-                    isTarget: targetName.includes('SATELLITE') || targetName.includes('RELAY'),
+                    pos: this.satellitePilotingActive && this.relaySatellite
+                        ? this.relaySatellite.getSlotPosition()
+                        : (this.relaySatellite ? this.relaySatellite.getPosition() : null),
+                    name: this.satellitePilotingActive ? 'SATELLITE ORBIT TARGET' : 'RELAY SATELLITE',
+                    isTarget: targetName.includes('SATELLITE') || targetName.includes('RELAY') || targetName.includes('ORBIT'),
                     color: 'cyan'
                 }
             ].filter(w => w.pos !== null);
