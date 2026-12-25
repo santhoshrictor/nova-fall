@@ -376,6 +376,175 @@ export const Characters = {
                 ]
             };
         }
+    },
+
+    khyron: {
+        getBinaryArrival() {
+            return {
+                speaker: 'FRIDAY [AI]',
+                portrait: '💠',
+                nodes: [
+                    {
+                        text: "Transit complete, but... something does not feel right about this sector. We are orbiting a restless Binary Star pair with severe mass-transfer turbulence."
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Wait — why are we stopping here? We need to open the next Jumpchain and head home."
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Look ahead at the Sector Space Outpost. The next Jumpchain leg is massive—your ship will not survive the deep crossing without combat upgrades, armor, and stronger propulsion. Dock at the Space Outpost first."
+                    }
+                ]
+            };
+        },
+        getKhyronEncounter(onChoiceMade) {
+            return {
+                speaker: 'KHYRON',
+                portrait: '⚔',
+                nodes: [
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Whoa—watch it! You nearly slammed straight into my hull!"
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "Easy, Ranger... My flight thrusters are dead. Our strike squadron got ambushed by Rogue raiders—I am the only survivor who made it out. Can you help pull me to a repair dock?"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Warning, Eliron. Towing his fighter to the Mechanical Planet will burn extra deuterium, drain power reserves, and cost precious time. What are your orders?",
+                        choices: [
+                            {
+                                text: '[OPTION A] Engage Tow Tether & Rescue Khyron (Costs Time & Fuel)',
+                                flag: 'helpedKhyron',
+                                value: true,
+                                consequence: (engine) => {
+                                    engine.state.choices.helpedKhyron = true;
+                                    if (onChoiceMade) onChoiceMade(true);
+                                },
+                                consequenceText: 'Khyron is tethered! Tow him safely to the Mechanical Planet cavern bay.'
+                            },
+                            {
+                                text: '[OPTION B] Prioritize Escape & Fuel — Leave Him Behind',
+                                flag: 'helpedKhyron',
+                                value: false,
+                                nextNode: 4,
+                                consequence: (engine) => {
+                                    engine.state.choices.helpedKhyron = false;
+                                    if (onChoiceMade) onChoiceMade(false);
+                                },
+                                consequenceText: 'Solo escape selected — proceed directly to Mechanical Planet for final upgrades.'
+                            }
+                        ]
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "You're taking a real risk for a stranger, kid. Lead the way to that Mechanical Planet—I owe you one."
+                    }
+                ]
+            };
+        },
+        getKhyronLeaveNode() {
+            return {
+                speaker: 'KHYRON',
+                portrait: '⚔',
+                nodes: [
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "I understand... Fuel is scarce out here. Good luck making it home, Ranger."
+                    }
+                ]
+            };
+        },
+        getWhiteDwarfInstabilityAlert() {
+            return {
+                speaker: 'FRIDAY [AI]',
+                portrait: '💠',
+                nodes: [
+                    {
+                        text: "ALERT! Massive UV spikes and erratic plasma pulses surging from the sector edge!"
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "FRIDAY—scan the source right now!"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Telemetry locked: the nearby White Dwarf has crossed its critical Chandrasekhar threshold! It will detonate in ten minutes—and plasma shockwaves will sweep this sector every two minutes until collapse!"
+                    }
+                ]
+            };
+        },
+        getPostRepairDebrief(helpedKhyron) {
+            return {
+                speaker: 'KHYRON',
+                portrait: '⚔',
+                nodes: [
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Hyperdrive relays are green—your starfighter is flightworthy again! Tell me, Khyron: who ambushed your strike squadron, and where are you heading next?"
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "Dark Smoke Ships... Rogue heavy interceptors cloaked in black thruster exhaust. They tore right through our formation without hailing! You'll run straight into them past the next Jumpchain."
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Black Smoke Ships. I'll warn the Solar System Command once I make it back. What about your Jump Gate?"
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "My exit vector is locked onto Gate KS-4, right near your BX-9 gate! Since my Jumpchain link is fried, you'll have to power up KS-4 for me first before taking BX-9 home!"
+                    }
+                ]
+            };
+        },
+        getGateKS4ActivatedDialogue() {
+            return {
+                speaker: 'KHYRON',
+                portrait: '⚔',
+                nodes: [
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "Gate KS-4 horizon is open! Thank you for pulling me out of the fire, Eliron—I owe you my life. Punching into hyperspace now—now race to Gate BX-9 before the White Dwarf blows!"
+                    }
+                ]
+            };
+        },
+        getGateBX9Farewell(helpedKhyron) {
+            return {
+                speaker: helpedKhyron ? 'KHYRON' : 'FRIDAY [AI]',
+                portrait: helpedKhyron ? '⚔' : '💠',
+                nodes: helpedKhyron ? [
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "Gate BX-9 is locked for your vector, and KS-4 is open for me! I am heading back to regroup our fleet. We will meet again, Eliron—go!"
+                    }
+                ] : [
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Jump Gate BX-9 event horizon stabilized! Engaging Jumpchain before the White Dwarf shockwave hits!"
+                    }
+                ]
+            };
+        }
     }
 };
 
@@ -589,5 +758,64 @@ export class StoryManager {
         this.engine.state.mission = '1.7';
         this.engine.state.mapUnlocked = true;
         this.setMission1_7Objectives();
+    }
+
+    // ── CHAPTER 2: A NEW ALLY (BINARY STAR SYSTEM) ──
+    startChapter2() {
+        this.currentChapter = 2;
+        this.engine.state.chapter = 2;
+        this.engine.state.mission = '2.1';
+        this.engine.state.mapUnlocked = true;
+        this.setMission2_1Objectives();
+    }
+
+    setMission2_1Objectives() {
+        this.missionObjectives = [
+            { id: '2.1', text: 'Dock at Sector Space Outpost & install Milano combat upgrades', active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission2_2Objectives() {
+        this.engine.state.mission = '2.2';
+        this.missionObjectives = [
+            { id: '2.1', text: 'Dock at Sector Space Outpost & install Milano combat upgrades', active: false, complete: true },
+            { id: '2.2', text: 'Fly toward Mechanical Planet for heavy plasma & overdrive upgrades', active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission2_3Objectives() {
+        this.engine.state.mission = '2.3';
+        this.missionObjectives = [
+            { id: '2.2', text: 'Intercept incoming crippled vessel (Khyron)', active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission2_4Objectives(helpedKhyron) {
+        this.engine.state.mission = '2.4';
+        this.missionObjectives = [
+            {
+                id: '2.4',
+                text: helpedKhyron
+                    ? 'Tow Khyron safely to Mechanical Planet & complete dual repairs/upgrades'
+                    : 'Dock at Mechanical Planet & install final heavy plasma upgrades',
+                active: true,
+                complete: false
+            }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission2_5Objectives(ks4Done = false, helpedKhyron = true) {
+        this.engine.state.mission = '2.5';
+        const stepText = (helpedKhyron && !ks4Done)
+            ? 'Activate Khyron’s Jump Gate KS-4 [E] first before White Dwarf detonates!'
+            : 'Escape through Jump Gate BX-9 [E] before the White Dwarf Type-Ia supernova!';
+        this.missionObjectives = [
+            { id: '2.5', text: stepText, active: true, complete: false }
+        ];
+        this._renderObjectives();
     }
 }

@@ -5,18 +5,19 @@
 
 import * as THREE from 'three';
 import { GameEngine, GameState, UI, MathUtils as MU } from './core/engine.js';
-import { ShipController } from './gameplay/ship.js?v=20261224-12';
-import { AureliaSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261224-12';
-import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js?v=20261224-12';
-import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite, SolarPowerPlant } from './world/world.js?v=20261224-12';
+import { ShipController } from './gameplay/ship.js?v=20261225-1';
+import { AureliaSystem, BinarySectorSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261225-7';
+import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js?v=20261225-7';
+import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite, SolarPowerPlant } from './world/world.js?v=20261225-7';
 import { ScanningSystem, CosmicAtlas, TelescopeSystem } from './gameplay/science.js';
-import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261224-12';
+import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261225-7';
 import { AudioManager, MusicSystem, FridayVoice } from './core/audio.js';
 import { SaveSystem, ConsequenceTracker } from './core/systems.js';
-import { Chapter0Scene } from './story/chapter0.js?v=20261224-12';
+import { Chapter0Scene } from './story/chapter0.js?v=20261225-7';
 import { CombatSystem } from './gameplay/combat.js';
 import { ShipRepair2DMiniGame } from './gameplay/shipRepair2D.js';
 import { SolarPlantMiniGame } from './gameplay/solarPlantMiniGames.js?v=20261224-12';
+import { Chapter2MiniGame } from './gameplay/chapter2MiniGames.js?v=20261225-8';
 
 // ── NAVIGATION SYSTEM ───────────────────────────────────────
 
@@ -129,26 +130,41 @@ class NavigationSystem {
             return;
         }
 
-        // Chapter 2 missions
+        // Chapter 2 missions (Binary Star Sector & White Dwarf Supernova)
         if (state.chapter === 2) {
-            const vesperPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.aureliaSystem && this.engine.gameInstance.aureliaSystem.vesper ? this.engine.gameInstance.aureliaSystem.vesper.getPosition() : new THREE.Vector3(1600, 0, -1200);
-            const lyraPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.aureliaSystem && this.engine.gameInstance.aureliaSystem.lyra ? this.engine.gameInstance.aureliaSystem.lyra.getPosition() : new THREE.Vector3(-1400, 0, -1800);
-            const noctisPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.aureliaSystem && this.engine.gameInstance.aureliaSystem.noctis ? this.engine.gameInstance.aureliaSystem.noctis.getPosition() : new THREE.Vector3(2200, 0, 2600);
+            const g = this.engine && this.engine.gameInstance ? this.engine.gameInstance : null;
+            const bs = g && g.binarySector ? g.binarySector : null;
+            const outpostPos = bs ? bs.spaceOutpostPos : new THREE.Vector3(3400, 60, 2800);
+            const mechPos = bs ? bs.mechanicalPlanetPos : new THREE.Vector3(-5600, 40, -3400);
+            const khyronPos = bs && bs.khyronGroup ? bs.khyronGroup.position.clone() : new THREE.Vector3(-1200, 50, -400);
+            const gateBX9Pos = bs ? bs.gateBX9Pos : new THREE.Vector3(-7600, 120, 4200);
 
-            if (mission === '2.1' || mission === '2.2') {
-                this.autoTarget = { name: 'VESPER', pos: vesperPos, type: 'Planet' };
+            if (mission === '2.1') {
+                this.autoTarget = { name: 'SECTOR SPACE OUTPOST', pos: outpostPos, type: 'Structure' };
                 return;
             }
-            if (mission === '2.3' || mission === '2.4') {
-                this.autoTarget = { name: 'LYRA', pos: lyraPos, type: 'Planet' };
+            if (mission === '2.2') {
+                this.autoTarget = { name: 'MECHANICAL PLANET', pos: mechPos, type: 'Foundry' };
                 return;
             }
-            if (mission === '2.5' || mission === '2.6' || mission === '2.7' || mission === '2.8') {
-                this.autoTarget = { name: 'NOCTIS', pos: noctisPos, type: 'Planet' };
+            if (mission === '2.3') {
+                this.autoTarget = { name: "KHYRON'S STARFIGHTER", pos: khyronPos, type: 'Ally Distress' };
                 return;
             }
-            // Fallback for Chapter 2
-            this.autoTarget = { name: 'VESPER', pos: vesperPos, type: 'Planet' };
+            if (mission === '2.4') {
+                this.autoTarget = { name: 'MECHANICAL PLANET', pos: mechPos, type: 'Foundry' };
+                return;
+            }
+            if (mission === '2.5') {
+                const gateKS4Pos = bs ? bs.gateKS4Pos : new THREE.Vector3(-7250, 160, 4650);
+                if (g && g.ch2State && g.ch2State.helpedKhyron && !g.ch2State.gateKS4Activated) {
+                    this.autoTarget = { name: 'JUMP GATE KS-4 (KHYRON)', pos: gateKS4Pos, type: 'Ally Gate' };
+                    return;
+                }
+                this.autoTarget = { name: 'JUMP GATE BX-9', pos: gateBX9Pos, type: 'Jump Chain' };
+                return;
+            }
+            this.autoTarget = { name: 'SECTOR SPACE OUTPOST', pos: outpostPos, type: 'Structure' };
             return;
         }
 
@@ -187,6 +203,7 @@ class NovaFallGame {
         this.engine = new GameEngine();
         this.audioManager = new AudioManager();
         this.musicSystem = new MusicSystem(this.audioManager);
+        this.ch2MiniGame = new Chapter2MiniGame(this.audioManager);
         this.saveSystem = new SaveSystem(this.engine);
         this.consequenceTracker = new ConsequenceTracker(this.engine);
         this.dialogueSystem = new DialogueSystem(this.engine);
@@ -244,6 +261,12 @@ class NovaFallGame {
         this.ch1Triggered = {};          // flags to prevent double-triggers
         this.ch1NavWaypoints = [];       // calibration waypoints
         this.ch1NavVisited = 0;          // how many calibration waypoints visited
+
+        // Chapter 2 Binary Star Sector & White Dwarf Supernova state
+        this.binarySector = null;
+        this.gateBX9 = null;
+        this.gateKS4 = null;
+        this.ch2State = {};
 
         this._init();
     }
@@ -392,6 +415,11 @@ class NovaFallGame {
         }
 
         window.addEventListener('keydown', (e) => {
+            if (e.altKey && (e.code === 'KeyJ' || e.key === 'j' || e.key === 'J')) {
+                e.preventDefault();
+                this._jumpToChapter1FinaleGate();
+                return;
+            }
             if (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') {
                 const dossierPanel = document.getElementById('scanner-dossier-panel');
                 if (dossierPanel && dossierPanel.style.display !== 'none') {
@@ -418,14 +446,14 @@ class NovaFallGame {
         });
         this.engine.on('chapter1-complete', () => {
             this.engine.state.chapter1Complete = true;
-            // Show chapter 1 end cards then start chapter 2
             UI.showChapterTitle('CHAPTER 1 COMPLETE', 'FIRST LIGHT');
             setTimeout(() => {
-                UI.notify('NEW CHAPTER', 'CHAPTER 2: THE SILENT ORBITS', 'discovery', 5000);
-            }, 3000);
+                UI.notify('CHAPTER 2: A NEW ALLY', 'Entering Binary Star Sector...', 'discovery', 4500);
+            }, 2400);
             setTimeout(() => {
+                UI.showChapterTitle('CHAPTER 2', 'A NEW ALLY // BINARY STAR SECTOR');
                 this._startChapter2();
-            }, 6000);
+            }, 4600);
         });
         this.engine.on('scan-complete', (data) => {
             this.storyManager.completeObjective('scan_planet');
@@ -597,8 +625,10 @@ class NovaFallGame {
 
         // Add orbit lines matching Sun-cleared <=40s-hop solar system
         const orbitRadii = [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400];
-        orbitRadii.forEach(r => {
-            scene.add(createOrbitLine(r));
+        this.ch1OrbitLines = orbitRadii.map(r => {
+            const line = createOrbitLine(r);
+            scene.add(line);
+            return line;
         });
 
         // Create ship
@@ -683,6 +713,7 @@ class NovaFallGame {
             radius: 38,
             state: 'discovered'
         });
+        this.gateRX7.group.lookAt(0, 80, 0);
         this.gateRX7Activated = false;
         const rx7Marker = createWaypointMarker(0xffaa00);
         rx7Marker.position.copy(rx7Pos);
@@ -695,6 +726,7 @@ class NovaFallGame {
             radius: 34,
             state: 'dormant'
         });
+        this.disabledGate.group.lookAt(obsPos);
 
         // Waypoint markers
         const skyportMarker = createWaypointMarker(0x00d4ff);
@@ -1109,7 +1141,9 @@ class NovaFallGame {
         }
 
         // Update star system
-        this.aureliaSystem.update(dt, engine.camera.position);
+        if (this.aureliaSystem) {
+            this.aureliaSystem.update(dt, engine.camera.position);
+        }
 
         // Update ship
         if (this.ship && !this.ship.docked) {
@@ -1370,7 +1404,40 @@ class NovaFallGame {
             let defaultDest = 'AURELIA SKYPORT';
 
             const curMission = this.engine.state.mission || '1.1';
-            if (curMission === '1.7') {
+            if (this.engine.state.chapter === 2) {
+                if (curMission === '2.1') {
+                    missionTitle = 'MISSION 2.1';
+                    objText = 'Dock at Sector Space Outpost [E] & install exterior combat hardpoints';
+                    defaultDest = 'SECTOR SPACE OUTPOST';
+                } else if (curMission === '2.2') {
+                    missionTitle = 'MISSION 2.2';
+                    objText = 'Fly across the Binary Sector toward Mechanical Planet foundry';
+                    defaultDest = 'MECHANICAL PLANET';
+                } else if (curMission === '2.3') {
+                    missionTitle = 'MISSION 2.3';
+                    objText = 'Approach stalled starfighter & hail Pilot Khyron [E]';
+                    defaultDest = "KHYRON'S STARFIGHTER";
+                } else if (curMission === '2.4') {
+                    missionTitle = 'MISSION 2.4';
+                    objText = this.ch2State && this.ch2State.helpedKhyron
+                        ? 'Tow Khyron to Mechanical Planet & dock at foundry bay [E]'
+                        : 'Fly to Mechanical Planet foundry bay & complete heavy overhaul [E]';
+                    defaultDest = 'MECHANICAL PLANET';
+                } else if (curMission === '2.5') {
+                    missionTitle = 'MISSION 2.5';
+                    if (this.ch2State && this.ch2State.helpedKhyron && !this.ch2State.gateKS4Activated) {
+                        objText = 'Activate Khyron’s Jump Gate KS-4 [E] first before White Dwarf detonates';
+                        defaultDest = 'JUMP GATE KS-4 (KHYRON)';
+                    } else {
+                        objText = 'Outrun the 10:00 White Dwarf supernova & enter Jump Gate BX-9 [E]';
+                        defaultDest = 'JUMP GATE BX-9';
+                    }
+                } else {
+                    missionTitle = 'CHAPTER 2';
+                    objText = 'Navigate Binary Star Sector';
+                    defaultDest = 'BINARY SECTOR';
+                }
+            } else if (curMission === '1.7') {
                 missionTitle = 'MISSION 1.7';
                 objText = 'Use Star Map [M] to reach Jump Gate AX-7 & exit Aurelia';
                 defaultDest = 'GATE AX-7';
@@ -1474,6 +1541,8 @@ class NovaFallGame {
         // ── Chapter 1 POI Animations & Progression ───────────
         if (this.engine.state.chapter === 1) {
             this._updateChapter1(dt);
+        } else if (this.engine.state.chapter === 2) {
+            this._updateChapter2(dt);
         }
 
         // Update interactions
@@ -1523,8 +1592,8 @@ class NovaFallGame {
             }
         }
 
-        // Cosmic Atlas toggle (J key)
-        if (engine.input.isPressed('KeyJ') && !this.dialogueSystem.isActive()) {
+        // Cosmic Atlas toggle (J key — ignore Alt+J test shortcut)
+        if (engine.input.isPressed('KeyJ') && !engine.input.isDown('AltLeft') && !engine.input.isDown('AltRight') && !this._jumpingShortcutActive && !this.dialogueSystem.isActive()) {
             this.cosmicAtlas.toggle();
             if (this.cosmicAtlas.isVisible()) {
                 engine.input.exitPointerLock();
@@ -1711,44 +1780,214 @@ class NovaFallGame {
     }
 
     async _startChapter2() {
+        const scene = this.engine.scene;
         this.engine.state.chapter = 2;
         this.engine.state.mission = '2.1';
+        this.engine.state.mapUnlocked = true;
+        this._warpSequenceActive = false;
 
-        // Depart Aurelia Solar System cleanly beyond outer orbits into the unexplored outer sector (Binary Star region coming next!)
-        if (this.ship) {
-            this.ship._inputLocked = false;
-            this.ship.position.set(16500, 180, -14500);
-            this.ship.velocity.set(0, 0, -60);
-            this.ship._updateMesh();
+        // 1. Clean up Aurelia System planets, stations, gates & Chapter 1 POIs while keeping skybox & ship
+        if (this.aureliaSystem && typeof this.aureliaSystem.removeSystemBodiesKeepSkybox === 'function') {
+            this.aureliaSystem.removeSystemBodiesKeepSkybox();
         }
+        this.aureliaSystem = null;
+
+        if (this.interactionSystem && typeof this.interactionSystem.clear === 'function') {
+            this.interactionSystem.clear();
+        }
+
+        const removeObj = (obj) => {
+            if (!obj) return;
+            const node = obj.group || obj.mesh || obj;
+            if (typeof obj.removeFromScene === 'function') {
+                obj.removeFromScene();
+            } else if (node && node.parent) {
+                node.parent.remove(node);
+            }
+            if (node && typeof node.traverse === 'function') {
+                node.traverse((c) => {
+                    if (c.geometry && typeof c.geometry.dispose === 'function') c.geometry.dispose();
+                    if (c.material) {
+                        const mats = Array.isArray(c.material) ? c.material : [c.material];
+                        mats.forEach((m) => {
+                            if (m.map) m.map.dispose();
+                            if (typeof m.dispose === 'function') m.dispose();
+                        });
+                    }
+                });
+            }
+        };
+        const subEl = document.getElementById('ch2-flight-subtitle');
+        if (subEl) subEl.style.display = 'none';
+
+        removeObj(this.skyport);
+        removeObj(this.observatory);
+        removeObj(this.rangerOutpostStation);
+        removeObj(this.rangerOutpost);
+        removeObj(this.relaySatellite);
+        removeObj(this.gateRX7);
+        removeObj(this.disabledGate);
+        removeObj(this.strangeSignal);
+        removeObj(this.abandonedRelay);
+        removeObj(this.firstAnomaly);
+        if (this.solarPlants) this.solarPlants.forEach(removeObj);
+        if (this.ch1NavWaypoints) this.ch1NavWaypoints.forEach(removeObj);
+        if (this.threeSignalMarkers) this.threeSignalMarkers.forEach(removeObj);
+        if (this.ch1OrbitLines) this.ch1OrbitLines.forEach(removeObj);
+
+        this.skyport = null;
+        this.observatory = null;
+        this.rangerOutpostStation = null;
+        this.rangerOutpost = null;
+        this.relaySatellite = null;
+        this.satellitePilotingActive = false;
+        this.gateRX7 = null;
+        this.disabledGate = null;
+        this.solarPlants = [];
+        this.strangeSignal = null;
+        this.abandonedRelay = null;
+        this.firstAnomaly = null;
+        this.ch1NavWaypoints = [];
+        this.threeSignalMarkers = [];
+        this.ch1OrbitLines = [];
+
+        // 2. Build Chapter 2 Binary Star Sector (Binary Stars, Space Outpost, Mechanical Planet, White Dwarf, Khyron)
+        this.binarySector = new BinarySectorSystem(scene);
+        this.gateBX9 = new JumpchainGate(scene, this.binarySector.gateBX9Pos, {
+            name: 'Gate BX-9',
+            radius: 38,
+            state: 'dormant',
+            type: 'exit',
+            chapterExit: 2
+        });
+        this.gateBX9.group.lookAt(this.binarySector.mechanicalPlanetPos);
+        this.gateBX9.setState('dormant');
+        this.gateKS4 = new JumpchainGate(scene, this.binarySector.gateKS4Pos, {
+            name: 'Gate KS-4',
+            radius: 34,
+            state: 'dormant',
+            type: 'ally'
+        });
+        this.gateKS4.group.lookAt(this.binarySector.mechanicalPlanetPos);
+        this.gateKS4.setState('dormant');
+
+        this.ch2State = {
+            cutscene1Played: false,
+            cutscene1Active: false,
+            choiceOpen: false,
+            helpedKhyron: null,
+            towedToMech: false,
+            cutscene2Played: false,
+            cutscene2Active: false,
+            mechPhase: 0,
+            outpostUpgrades: { wingtips: false, prow: false, dorsal: false },
+            mechUpgrades: { plasma_belly: false, overdrive: false, khyron_repaired: false },
+            collapseActive: false,
+            collapseTimer: 600,
+            waveTimer: 120,
+            waveCount: 0,
+            gateKS4Activated: false,
+            farewellPlayed: false,
+            escapeComplete: false,
+            respawnAtCh2Checkpoint: false
+        };
+
+        // 3. Position Milano entering the Binary Sector facing Sector Space Outpost
+        if (this.ship) {
+            this.ship.docked = false;
+            this.ship._inputLocked = false;
+            this.ship.cockpitView = false;
+            if (this.ship.mesh) this.ship.mesh.visible = true;
+            if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = false;
+            const spawnPos = new THREE.Vector3(4650, 110, 4150);
+            const lookTarget = this.binarySector.spaceOutpostPos.clone();
+            const m = new THREE.Matrix4().lookAt(spawnPos, lookTarget, new THREE.Vector3(0, 1, 0));
+            const q = new THREE.Quaternion().setFromRotationMatrix(m);
+            this.ship.teleportTo(spawnPos, q);
+            this.ship.velocity.set(0, 0, 0);
+        }
+
+        this.engine.state.ship.hull = 100;
+        this.engine.state.ship.shields = 100;
+        this.engine.state.ship.fuel = 100;
+        this.engine.state.ship.heat = 0;
+        this.engine.state.ship.power = 100;
+
         if (this.camera) {
             this.camera.fov = 65;
             this.camera.updateProjectionMatrix();
         }
         this.engine.input.setMode('flight');
 
-        // Remove Chapter 1 POIs, waypoints, and markers from the scene
-        if (this.strangeSignal && this.strangeSignal.parent) this.strangeSignal.parent.remove(this.strangeSignal);
-        if (this.abandonedRelay && this.abandonedRelay.parent) this.abandonedRelay.parent.remove(this.abandonedRelay);
-        if (this.firstAnomaly && this.firstAnomaly.parent) this.firstAnomaly.parent.remove(this.firstAnomaly);
-        if (this.ch1NavWaypoints) {
-            this.ch1NavWaypoints.forEach(w => { if (w.mesh && w.mesh.parent) w.mesh.parent.remove(w.mesh); });
-        }
-        if (this.threeSignalMarkers) {
-            this.threeSignalMarkers.forEach(m => { if (m.parent) m.parent.remove(m); });
+        // 4. Register Chapter 2 Interactables (Note: InteractionSystem expects key: 'E')
+        if (this.interactionSystem) {
+            this.interactionSystem.register(this.binarySector.spaceOutpost, {
+                name: 'Sector Space Outpost',
+                action: 'Dock & Retrofit Milano',
+                key: 'E',
+                range: 360,
+                condition: () => this.engine.state.chapter === 2 && this.engine.state.mission === '2.1',
+                callback: () => this._openCh2OutpostUpgradeBay()
+            });
+
+            this.interactionSystem.register(this.binarySector.khyronGroup, {
+                name: "Khyron's Jedi Starfighter",
+                action: 'Hail Pilot Khyron',
+                key: 'E',
+                range: 210,
+                condition: () => this.engine.state.chapter === 2 && this.engine.state.mission === '2.3' && !this.ch2State.choiceOpen && this.ch2State.helpedKhyron === null,
+                callback: () => this._openKhyronChoiceEncounter()
+            });
+
+            this.interactionSystem.register(this.binarySector.mechanicalPlanet, {
+                name: 'Mechanical Planet Foundry',
+                action: 'Enter Hollowed Drydock Bay',
+                key: 'E',
+                range: 460,
+                condition: () => this.engine.state.chapter === 2 && (this.engine.state.mission === '2.4' || (this.engine.state.mission === '2.3' && this.ch2State.helpedKhyron === true)),
+                callback: () => this._openCh2MechBay()
+            });
+
+            this.interactionSystem.register(this.gateKS4, {
+                name: 'Khyron Jump Gate KS-4',
+                action: 'Power & Activate Khyron’s Gate KS-4',
+                key: 'E',
+                range: 175,
+                condition: () => this.engine.state.chapter === 2 && this.engine.state.mission === '2.5' && this.ch2State.helpedKhyron === true && !this.ch2State.gateKS4Activated,
+                callback: () => this._activateCh2GateKS4()
+            });
+
+            this.interactionSystem.register(this.gateBX9, {
+                name: 'Jump Gate BX-9',
+                action: 'Engage Jumpchain Escape',
+                key: 'E',
+                range: 175,
+                condition: () => this.engine.state.chapter === 2 && this.engine.state.mission === '2.5' && (!this.ch2State.helpedKhyron || this.ch2State.gateKS4Activated) && !this.ch2State.escapeComplete,
+                callback: () => this._initiateCh2GateJump()
+            });
         }
 
-        // Call storyManager to begin Chapter 2 narrative & set Mission 2.1 objectives
+        // 5. Hide countdown HUD until White Dwarf destabilizes
+        const ch2Hud = document.getElementById('ch2-countdown-hud');
+        if (ch2Hud) ch2Hud.style.display = 'none';
+
+        // 6. Launch Chapter 2 story objectives & FRIDAY's eerie Binary Sector remark
         if (this.storyManager && typeof this.storyManager.startChapter2 === 'function') {
-            await this.storyManager.startChapter2();
+            this.storyManager.startChapter2();
         }
-
-        UI.notify('OUTER REACHES — BINARY SECTOR APPROACH', 'Exited Aurelia System via Gate AX-7! Fuel too depleted to turn back.', 'discovery', 5500);
-        UI.setText('controls-hint', 'CHAPTER 2: OUTER SECTOR (BINARY STAR ZONE NEXT) | [W/A/S/D] FLY | [SHIFT] BOOST');
-
         if (this.navSystem) {
-            this.navSystem.update(this.ship ? this.ship.getPosition() : null, this.engine.state);
+            this.navSystem.clearManualTarget();
+            this.navSystem.update(this.ship ? this.ship.getPosition() : null);
         }
+
+        UI.notify('CHAPTER 2 // A NEW ALLY', 'Entered Binary Star Sector. Dock at Sector Space Outpost to upgrade Milano!', 'discovery', 5500);
+        UI.setText('controls-hint', 'MISSION 2.1: FLY TO SECTOR SPACE OUTPOST | [E] DOCK & UPGRADE | [M] STAR MAP');
+
+        setTimeout(() => {
+            if (this.engine.state.chapter === 2 && this.dialogueSystem && !this.dialogueSystem.isActive() && Characters.khyron) {
+                this.dialogueSystem.startConversation(Characters.khyron.getBinaryArrival());
+            }
+        }, 1200);
     }
 
     _renderStarMapInfo() {
@@ -1775,7 +2014,18 @@ class NovaFallGame {
 
         const shipPos = this.ship ? this.ship.getPosition() : new THREE.Vector3(0, 0, 0);
 
-        const locations = [
+        const locations = (this.engine.state.chapter === 2 && this.binarySector) ? [
+            { id: 'binary_stars',  name: 'BINARY STARS',        pos: new THREE.Vector3(0, 0, 0), type: 'Binary Star Core', color: '#88d8ff', radius: 10, status: 'Orbiting Mass-Transfer Pair' },
+            { id: 'space_outpost', name: 'SECTOR SPACE OUTPOST', pos: this.binarySector.spaceOutpostPos.clone(), type: 'Ranger Outpost', color: '#00e5ff', radius: 6.5, status: 'Hull Retrofit Dock' },
+            { id: 'mech_planet',   name: 'MECHANICAL PLANET',    pos: this.binarySector.mechanicalPlanetPos.clone(), type: 'Hollowed Foundry', color: '#ffaa33', radius: 8.5, status: 'Heavy Weapons & Drydock' },
+            { id: 'white_dwarf',   name: 'WHITE DWARF',          pos: this.binarySector.whiteDwarfPos.clone(), type: 'Degenerate Remnant', color: '#b4e8ff', radius: 7.5, status: this.ch2State.collapseActive ? 'CRITICAL // SUPERNOVA COLLAPSE' : 'Accretion Instability' },
+            { id: 'khyron_ship',   name: "KHYRON'S STARFIGHTER", pos: this.binarySector.khyronGroup ? this.binarySector.khyronGroup.position.clone() : new THREE.Vector3(-1200, 50, -400), type: 'Allied Vessel', color: '#00ffaa', radius: 5, status: this.ch2State.helpedKhyron ? 'ALLIED / ESCORT' : (this.ch2State.helpedKhyron === false ? 'STRANDED' : 'DRIFTING SIGNAL') },
+            ...(this.binarySector.sectorPlanets ? this.binarySector.sectorPlanets.map(p => ({
+                id: p.id, name: p.name, pos: p.getPosition(), type: p.classification, color: p.color, radius: p.id === 'saturn_major' ? 8 : 6, status: p.atmosphere
+            })) : []),
+            { id: 'gate_bx9',      name: 'JUMP GATE BX-9',       pos: this.binarySector.gateBX9Pos.clone(), type: 'Jump Chain Gate', color: '#ffd700', radius: 7.5, status: this.engine.state.mission === '2.5' ? 'ONLINE — ESCAPE PORTAL' : 'DORMANT' },
+            ...(this.ch2State.helpedKhyron ? [{ id: 'gate_ks4', name: 'JUMP GATE KS-4', pos: this.binarySector.gateKS4Pos.clone(), type: "Khyron's Jump Gate", color: '#00ffaa', radius: 6.5, status: this.engine.state.mission === '2.5' ? 'ONLINE — ALLY VECTOR' : 'DORMANT' }] : [])
+        ] : [
             { id: 'sun',         name: 'AURELIA PRIMARY STAR', pos: new THREE.Vector3(0, 0, 0), type: 'Star', color: '#ffcc44', radius: 10, status: 'G2V Solar Barycenter' },
             { id: 'vesper',      name: 'VESPER',   pos: this.aureliaSystem?.vesper ? this.aureliaSystem.vesper.getPosition() : new THREE.Vector3(2200, 0, 4900), type: 'Molten Lava World', color: '#ff6600', radius: 6, status: 'Orbit 1 (5,400m · Extreme Heat)' },
             { id: 'rubicon',     name: 'RUBICON',  pos: this.aureliaSystem?.rubicon ? this.aureliaSystem.rubicon.getPosition() : new THREE.Vector3(-1400, 60, -6400), type: 'Ringed High-Gravity World', color: '#ff5533', radius: 7, status: 'Orbit 2 (6,600m · 1.85g Pull)' },
@@ -1793,8 +2043,10 @@ class NovaFallGame {
             { id: 'gate',        name: 'GATE AX-7', pos: this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(8400, 60, -3200), type: 'Jump Chain Gate', color: '#ffd700', radius: 7.5, status: this.engine.state.gateRepaired ? 'ONLINE — EXIT PORTAL' : 'Perimeter Orbit' }
         ];
 
-        if (this.strangeSignal) locations.push({ id: 'signal', name: 'UNKNOWN SIGNAL', pos: this.strangeSignal.getPosition(), type: 'Signal', color: '#ffd700', radius: 5, status: 'Active Emission' });
-        if (this.firstAnomaly) locations.push({ id: 'anomaly', name: 'AURELLIA ANOMALY', pos: this.firstAnomaly.getPosition(), type: 'Anomaly', color: '#ff44aa', radius: 5, status: 'Quantum Distortion' });
+        if (this.engine.state.chapter !== 2) {
+            if (this.strangeSignal) locations.push({ id: 'signal', name: 'UNKNOWN SIGNAL', pos: this.strangeSignal.getPosition(), type: 'Signal', color: '#ffd700', radius: 5, status: 'Active Emission' });
+            if (this.firstAnomaly) locations.push({ id: 'anomaly', name: 'AURELLIA ANOMALY', pos: this.firstAnomaly.getPosition(), type: 'Anomaly', color: '#ff44aa', radius: 5, status: 'Quantum Distortion' });
+        }
 
         this.navSystem.setLocations(locations);
 
@@ -1824,8 +2076,11 @@ class NovaFallGame {
             }
 
             const sunPt = worldToCanvas(new THREE.Vector3(0, 0, 0));
-            [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400].forEach(r => {
-                ctx.strokeStyle = 'rgba(0, 212, 255, 0.16)';
+            const orbitRadii = (this.engine.state.chapter === 2)
+                ? [3200, 4400, 4800, 5600, 6550, 8100, 9200]
+                : [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400];
+            orbitRadii.forEach(r => {
+                ctx.strokeStyle = this.engine.state.chapter === 2 ? 'rgba(90, 155, 200, 0.11)' : 'rgba(0, 212, 255, 0.16)';
                 ctx.lineWidth = 1;
                 ctx.beginPath();
                 ctx.arc(sunPt.x, sunPt.y, r * effScale, 0, Math.PI * 2);
@@ -3148,6 +3403,7 @@ class NovaFallGame {
                 video.onerror = null;
             }
             if (overlay) overlay.style.display = 'none';
+            if (this.engine) this.engine.renderSuspended = false;
 
             if (this.camera) this.camera.userData.cinematic = false;
             if (this.ship) {
@@ -3169,6 +3425,7 @@ class NovaFallGame {
 
         if (overlay && video) {
             overlay.style.display = 'block';
+            if (this.engine) this.engine.renderSuspended = true;
             video.currentTime = 0;
             video.onended = completeCutscene;
             video.onerror = () => completeCutscene();
@@ -3323,12 +3580,14 @@ class NovaFallGame {
             }
             if (hudEl) hudEl.style.opacity = '0';
             if (overlay) overlay.style.display = 'none';
+            if (this.engine) this.engine.renderSuspended = false;
             this._warpSequenceActive = false;
             this.engine.emit('chapter1-complete');
         };
 
         if (overlay && video) {
             overlay.style.display = 'block';
+            if (this.engine) this.engine.renderSuspended = true;
             if (titleEl) titleEl.textContent = 'JUMPCHAIN TRANSIT // GATE AX-7';
             if (statusEl) statusEl.textContent = 'DEPARTING AURELIA SECTOR // OUTER BINARY BOUNDARY';
             if (hudEl) hudEl.style.opacity = '1';
@@ -3340,7 +3599,7 @@ class NovaFallGame {
                 if (e.code === 'KeyT' || e.code === 'Escape') finishJump();
             };
             window.addEventListener('keydown', skipHandler);
-            endTimer = setTimeout(finishJump, 4800);
+            endTimer = setTimeout(finishJump, 10800);
             const pp = video.play();
             if (pp !== undefined) pp.catch(() => { /* fallback timer finishes transition cleanly */ });
         } else {
@@ -3650,35 +3909,57 @@ class NovaFallGame {
                 }
             };
 
-            // Draw Sun & Planets
-            if (this.aureliaSystem) {
-                drawBlip(new THREE.Vector3(0, 0, 0), '#ffe080', 4, 'AURELIA', false);
-                this.aureliaSystem.getAllBodies().forEach(b => {
-                    drawBlip(b.getPosition(), '#aa88ff', 3, b.getName(), false);
-                });
-            }
+            // Draw Sun & Planets (or Chapter 2 Binary Sector bodies)
+            if (this.engine.state.chapter === 2 && this.binarySector) {
+                drawBlip(new THREE.Vector3(0, 0, 0), '#88d8ff', 4.5, 'BINARY STARS', false);
+                drawBlip(this.binarySector.spaceOutpostPos, '#00e5ff', 4, 'OUTPOST', targetName.includes('OUTPOST'));
+                drawBlip(this.binarySector.mechanicalPlanetPos, '#ffaa33', 4.5, 'MECH BAY', targetName.includes('MECHANICAL'));
+                drawBlip(this.binarySector.whiteDwarfPos, '#b4e8ff', 4, 'WHITE DWARF', false);
+                if (this.binarySector.khyronGroup && this.binarySector.khyronGroup.visible) {
+                    const isIncoming = !!(this.ch2State && this.ch2State.cutscene1Active);
+                    drawBlip(this.binarySector.khyronGroup.position, isIncoming ? '#ff3333' : '#00ffaa', isIncoming ? 4.8 : 3.5, isIncoming ? 'BOGEY!' : 'KHYRON', isIncoming || targetName.includes('KHYRON'));
+                }
+                if (this.binarySector.sectorPlanets) {
+                    this.binarySector.sectorPlanets.forEach(p => {
+                        drawBlip(p.getPosition(), p.color, 3.2, p.name.split(' ').pop(), false);
+                    });
+                }
+                if (this.gateBX9) {
+                    drawBlip(this.gateBX9.getPosition(), '#ffd700', 4.5, 'GATE BX-9', targetName.includes('BX-9'));
+                }
+                if (this.gateKS4 && this.ch2State && this.ch2State.helpedKhyron) {
+                    drawBlip(this.gateKS4.getPosition(), '#00ffaa', 4, 'GATE KS-4', targetName.includes('KS-4'));
+                }
+            } else {
+                if (this.aureliaSystem) {
+                    drawBlip(new THREE.Vector3(0, 0, 0), '#ffe080', 4, 'AURELIA', false);
+                    this.aureliaSystem.getAllBodies().forEach(b => {
+                        drawBlip(b.getPosition(), '#aa88ff', 3, b.getName(), false);
+                    });
+                }
 
-            // Draw Skyport
-            if (this.skyport) {
-                drawBlip(this.skyport.getPosition(), '#00f0ff', 4, 'SKYPORT', targetName.includes('SKYPORT'));
-            }
+                // Draw Skyport
+                if (this.skyport) {
+                    drawBlip(this.skyport.getPosition(), '#00f0ff', 4, 'SKYPORT', targetName.includes('SKYPORT'));
+                }
 
-            // Draw Observatory
-            if (this.observatory) {
-                drawBlip(this.observatory.getPosition(), '#00ff88', 3, 'OBS', targetName.includes('OBSERVATORY'));
-            }
+                // Draw Observatory
+                if (this.observatory) {
+                    drawBlip(this.observatory.getPosition(), '#00ff88', 3, 'OBS', targetName.includes('OBSERVATORY'));
+                }
 
-            // Draw Ranger Outpost
-            if (this.rangerOutpost) {
-                drawBlip(this.rangerOutpost.position, '#ffaa00', 3.5, 'RANGER', targetName.includes('RANGER'));
-            }
+                // Draw Ranger Outpost
+                if (this.rangerOutpost) {
+                    drawBlip(this.rangerOutpost.position, '#ffaa00', 3.5, 'RANGER', targetName.includes('RANGER'));
+                }
 
-            // Draw Gate RX-7 & Gate AX-7
-            if (this.gateRX7) {
-                drawBlip(this.gateRX7.getPosition(), '#ffaa00', 4.0, 'GATE RX-7', targetName.includes('RX-7'));
-            }
-            if (this.disabledGate) {
-                drawBlip(this.disabledGate.getPosition(), '#ffd700', 4.5, 'GATE AX-7', targetName.includes('AX-7') || targetName.includes('GATE'));
+                // Draw Gate RX-7 & Gate AX-7
+                if (this.gateRX7) {
+                    drawBlip(this.gateRX7.getPosition(), '#ffaa00', 4.0, 'GATE RX-7', targetName.includes('RX-7'));
+                }
+                if (this.disabledGate) {
+                    drawBlip(this.disabledGate.getPosition(), '#ffd700', 4.5, 'GATE AX-7', targetName.includes('AX-7') || targetName.includes('GATE'));
+                }
             }
 
             // Draw Ship player marker at center
@@ -3702,7 +3983,50 @@ class NovaFallGame {
         // 3. Screen-Space 3D Waypoint Brackets
         const waypointsContainer = document.getElementById('hud-waypoints');
         if (waypointsContainer && camera) {
-            const waypoints = [
+            const waypoints = (this.engine.state.chapter === 2 && this.binarySector) ? [
+                {
+                    pos: this.binarySector.spaceOutpostPos,
+                    name: 'SECTOR SPACE OUTPOST',
+                    isTarget: targetName.includes('OUTPOST'),
+                    color: 'cyan'
+                },
+                {
+                    pos: this.binarySector.mechanicalPlanetPos,
+                    name: 'MECHANICAL PLANET',
+                    isTarget: targetName.includes('MECHANICAL'),
+                    color: 'gold'
+                },
+                {
+                    pos: this.binarySector.whiteDwarfPos,
+                    name: this.ch2State.collapseActive ? 'WHITE DWARF (CRITICAL)' : 'WHITE DWARF',
+                    isTarget: false,
+                    color: 'cyan'
+                },
+                ...(this.binarySector.sectorPlanets ? this.binarySector.sectorPlanets.map(p => ({
+                    pos: p.getPosition(),
+                    name: p.name,
+                    isTarget: false,
+                    color: 'cyan'
+                })) : []),
+                {
+                    pos: (this.engine.state.mission === '2.3' && this.binarySector.khyronGroup) ? this.binarySector.khyronGroup.position : null,
+                    name: "KHYRON'S STARFIGHTER",
+                    isTarget: targetName.includes('KHYRON'),
+                    color: 'gold'
+                },
+                {
+                    pos: this.gateBX9 ? this.gateBX9.getPosition() : null,
+                    name: 'JUMP GATE BX-9',
+                    isTarget: targetName.includes('BX-9'),
+                    color: 'gold'
+                },
+                {
+                    pos: (this.gateKS4 && this.ch2State && this.ch2State.helpedKhyron) ? this.gateKS4.getPosition() : null,
+                    name: 'JUMP GATE KS-4 (KHYRON)',
+                    isTarget: targetName.includes('KS-4'),
+                    color: 'cyan'
+                }
+            ].filter(w => w.pos !== null) : [
                 { 
                     pos: this.gateRX7 ? this.gateRX7.getPosition() : null, 
                     name: 'GATE RX-7', 
@@ -3777,6 +4101,63 @@ class NovaFallGame {
     }
 
     _getAllCelestialTargets() {
+        if (this.engine.state.chapter === 2 && this.binarySector) {
+            return [
+                {
+                    id: 'binary_stars',
+                    name: 'BINARY STAR PAIR',
+                    pos: new THREE.Vector3(0, 0, 0),
+                    classification: 'MASS-TRANSFER BINARY',
+                    semiMajorAxis: '0.0 AU Barycenter',
+                    period: '42.6 Standard Hours',
+                    mass: '2.45 Solar Masses (Combined)',
+                    gravity: 'Tidal Roche-Lobe Overflow',
+                    temp: '11,400 K',
+                    atmosphere: 'Ionized Hydrogen Accretion Stream',
+                    lore: 'Twin close-orbiting stars exchanging superheated plasma across their common Roche lobe.'
+                },
+                {
+                    id: 'mech_planet',
+                    name: 'MECHANICAL PLANET',
+                    pos: this.binarySector.mechanicalPlanetPos.clone(),
+                    classification: 'ARTIFICIAL FOUNDRY SPHERE',
+                    semiMajorAxis: '6.55 AU (6,552 m)',
+                    period: '190 Standard Days',
+                    mass: '0.68 Earth Masses (Hollowed)',
+                    gravity: '6.40 m/s² (0.65 g)',
+                    temp: '-38°C Exterior / +420°C Forge',
+                    atmosphere: 'Vacuum / Industrial Bay Pressurized',
+                    lore: 'Hollowed metallic world engineered to build heavy hulls and Quad Plasma armaments.'
+                },
+                {
+                    id: 'white_dwarf',
+                    name: 'WHITE DWARF REMNANT',
+                    pos: this.binarySector.whiteDwarfPos.clone(),
+                    classification: 'CARBON-OXYGEN WHITE DWARF',
+                    semiMajorAxis: '9.20 AU (9,200 m)',
+                    period: 'Roche Instability Phase',
+                    mass: '1.38 Solar Masses (Chandrasekhar Limit)',
+                    gravity: '3,200,000 m/s²',
+                    temp: '29,500 K',
+                    atmosphere: 'Degenerate Electron Core + Unstable Plasma Shell',
+                    lore: 'Approaching the 1.44 Solar Mass Chandrasekhar threshold. Any runaway shell surge detonates a Type-Ia supernova.'
+                },
+                ...(this.binarySector.sectorPlanets ? this.binarySector.sectorPlanets.map(p => ({
+                    id: p.id,
+                    name: p.name,
+                    pos: p.getPosition(),
+                    classification: p.classification,
+                    semiMajorAxis: `${(p.orbitRadius / 1000).toFixed(2)} AU (${p.orbitRadius} m)`,
+                    period: 'Binary Resonant Orbit',
+                    mass: p.mass,
+                    gravity: p.gravity,
+                    temp: p.temp,
+                    atmosphere: p.atmosphere,
+                    lore: p.lore
+                })) : [])
+            ];
+        }
+
         const targets = [];
         // 1. Aurelia Primary Star
         const starPos = (this.aureliaSystem && this.aureliaSystem.star) 
@@ -4302,6 +4683,24 @@ class NovaFallGame {
         this.engine.state.ship.fuel = 100;
         this._shipExploded = false;
 
+        if (this.engine.state.chapter === 2 && this.binarySector) {
+            if (this.ch2State.collapseActive && this.ch2State.collapseTimer <= 0) {
+                this.ch2State.collapseTimer = 360;
+                this.ch2State.waveTimer = 120;
+            }
+            const safePos = this.binarySector.mechanicalPlanetPos.clone().add(new THREE.Vector3(0, 60, 480));
+            if (this.ship) {
+                this.ship.position.copy(safePos);
+                this.ship.velocity.set(0, 0, 0);
+                this.ship._inputLocked = false;
+                if (this.ship.mesh) this.ship.mesh.visible = true;
+                if (this.ship.thrusterGroup) this.ship.thrusterGroup.visible = true;
+                this.ship._updateMesh();
+            }
+            UI.notify('CHECKPOINT RESTORED', 'Milano restored near Mechanical Planet.', 'discovery', 4000);
+            return;
+        }
+
         // Reposition ship to safe checkpoint near Skyport (0, 50, 950)
         const safePos = this.skyport ? this.skyport.getPosition().clone().add(new THREE.Vector3(0, 20, 180)) : new THREE.Vector3(0, 50, 950);
         if (this.ship) {
@@ -4316,6 +4715,1053 @@ class NovaFallGame {
         UI.notify('CHECKPOINT RESTORED', 'Milano reconstructed at Aurelia Skyport safety cordon.', 'discovery', 4000);
         if (this.audioManager && this.audioManager.initialized) {
             this.audioManager.playDiscoveryChime();
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ALT + J TESTING SHORTCUT -> END OF CHAPTER 1 (GATE AX-7)
+    // ═══════════════════════════════════════════════════════════
+    async _jumpToChapter1FinaleGate() {
+        if (this._jumpingShortcutActive) return;
+        this._jumpingShortcutActive = true;
+
+        try {
+            FridayVoice.stop();
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) {
+                this.dialogueSystem.endConversation();
+            }
+            const titleScreen = document.getElementById('title-screen');
+            if (titleScreen) titleScreen.classList.add('hidden');
+
+            ['star-map-overlay', 'video-overlay', 'solar-cutscene-overlay', 'ch2-khyron-cutscene-overlay', 'ch2-explosion-overlay',
+             'ch2-outpost-upgrade-modal', 'ch2-mech-bay-modal', 'docking-overlay', 'ch2-flight-subtitle'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.style.display = 'none';
+                    el.classList.remove('visible');
+                }
+            });
+            if (this.engine) this.engine.renderSuspended = false;
+            document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch (_) {} });
+
+            if (this.chapter0) {
+                if (typeof this.chapter0.cleanup === 'function') this.chapter0.cleanup();
+                this.chapter0 = null;
+            }
+
+            if (this.engine.state.chapter !== 1 || !this.disabledGate || !this.ship) {
+                await this._startChapter1();
+            }
+
+            // Force Chapter 1 Mission 1.7 finale state directly in front of Gate AX-7
+            this.engine.state.chapter = 1;
+            this.engine.state.mission = '1.7';
+            this.engine.state.mapUnlocked = true;
+            this.engine.state.gateRepaired = true;
+            this.engine.state.fridayIntegrated = true;
+            this.engine.state.dialogueFlags.fridayIntegrated = true;
+            this.engine.state.ship.hull = 100;
+            this.engine.state.ship.shields = 100;
+            this.engine.state.ship.fuel = 100;
+            this.engine.state.ship.heat = 0;
+            this.engine.state.ship.power = 100;
+            this.ch1Triggered['1.7_gate'] = false;
+
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) {
+                this.dialogueSystem.endConversation();
+            }
+            FridayVoice.stop();
+
+            if (this.disabledGate) {
+                this.disabledGate.setState('active');
+                const gatePos = this.disabledGate.getPosition();
+                const frontDir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.disabledGate.group.quaternion).normalize();
+                const spawnPos = gatePos.clone().addScaledVector(frontDir, 135).add(new THREE.Vector3(0, 6, 0));
+                const lookMat = new THREE.Matrix4().lookAt(spawnPos, gatePos, new THREE.Vector3(0, 1, 0));
+                const lookQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+                if (this.ship) {
+                    this.ship.docked = false;
+                    this.ship._inputLocked = false;
+                    this.ship.cockpitView = false;
+                    if (this.ship.mesh) this.ship.mesh.visible = true;
+                    if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = false;
+                    this.ship.teleportTo(spawnPos, lookQuat);
+                    this.ship.velocity.set(0, 0, 0);
+                }
+            }
+
+            if (this.navSystem) {
+                this.navSystem.clearManualTarget();
+                this.navSystem.update(this.ship ? this.ship.getPosition() : null);
+            }
+
+            if (this.cosmicAtlas && this.cosmicAtlas.isVisible()) {
+                this.cosmicAtlas.hide();
+            }
+            const atlasEl = document.getElementById('cosmic-atlas');
+            if (atlasEl) atlasEl.classList.remove('visible');
+            if (this.engine && this.engine.input) {
+                this.engine.input.keysPressed['KeyJ'] = false;
+                this.engine.input.keys['KeyJ'] = false;
+            }
+
+            this.engine.input.setMode('flight');
+            UI.notify('SHORTCUT [ALT+J] — CHAPTER 1 FINALE', 'Positioned at active Gate AX-7! Press [E] or fly into the portal to start Chapter 2.', 'discovery', 5500);
+            UI.setText('controls-hint', 'GATE AX-7 READY — PRESS [ E ] OR FLY THROUGH PORTAL TO ENTER CHAPTER 2: A NEW ALLY');
+        } finally {
+            this._jumpingShortcutActive = false;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // CHAPTER 2: BINARY STAR SECTOR & WHITE DWARF SUPERNOVA
+    // ═══════════════════════════════════════════════════════════
+    _updateChapter2(dt) {
+        if (!this.binarySector || !this.ship) return;
+        const shipPos = this.ship.getPosition();
+
+        this.binarySector.update(dt, shipPos);
+        if (this.gateBX9) this.gateBX9.update(dt);
+        if (this.gateKS4) this.gateKS4.update(dt);
+
+        // Solid hull collision bounds for Chapter 2 planets, foundry & White Dwarf
+        if (!this.ship.docked) {
+            if (this.binarySector.sectorPlanets) {
+                for (const p of this.binarySector.sectorPlanets) {
+                    this.ship.checkCollision(p.getPosition(), p.collisionRadius, 12, false);
+                }
+            }
+            this.ship.checkCollision(this.binarySector.mechanicalPlanetPos, 240, 12, false);
+            this.ship.checkCollision(this.binarySector.whiteDwarfPos, 280, 18, false);
+        }
+
+        // White Dwarf 10:00 Collapse Countdown & 2:00 Doomsday Orange Plasma Waves
+        if (this.ch2State.collapseActive && !this.ch2State.escapeComplete) {
+            this.ch2State.collapseTimer = Math.max(0, this.ch2State.collapseTimer - dt);
+            this.ch2State.waveTimer = Math.max(0, this.ch2State.waveTimer - dt);
+
+            const mins = Math.floor(this.ch2State.collapseTimer / 60);
+            const secs = Math.floor(this.ch2State.collapseTimer % 60);
+            const collapseEl = document.getElementById('ch2-collapse-timer');
+            if (collapseEl) collapseEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+            const wMins = Math.floor(this.ch2State.waveTimer / 60);
+            const wSecs = Math.floor(this.ch2State.waveTimer % 60);
+            const waveEl = document.getElementById('ch2-wave-timer');
+            if (waveEl) waveEl.textContent = `${String(wMins).padStart(2, '0')}:${String(wSecs).padStart(2, '0')}`;
+
+            if (this.ch2State.waveTimer <= 0) {
+                this.ch2State.waveTimer = 120;
+                this.ch2State.waveCount++;
+                this.binarySector.triggerOrangePlasmaWave(() => {
+                    this._applyPlasmaWaveImpact();
+                });
+            }
+
+            if (this.ch2State.collapseTimer <= 0 && !this._shipExploded) {
+                this._shipExploded = true;
+                this.ship._inputLocked = true;
+                this._showMissionFailedModal('WHITE DWARF TYPE-Ia SUPERNOVA DETONATION');
+                return;
+            }
+        }
+
+        if (this.ch2State.cutscene1Active || this.ch2State.cutscene2Active || this.ch2State.escapeComplete || this.ship.docked) {
+            return;
+        }
+
+        const mission = this.engine.state.mission;
+
+        // Mission 2.2: Flying halfway (~50%) across Binary Sector -> Trigger Cutscene 1 (Radar Lock + [E]+Mouse QTE)
+        if (mission === '2.2' && !this.ch2State.cutscene1Played) {
+            const tripTotal = this.binarySector.spaceOutpostPos.distanceTo(this.binarySector.mechanicalPlanetPos);
+            const distFromOutpost = shipPos.distanceTo(this.binarySector.spaceOutpostPos);
+            const distToMech = shipPos.distanceTo(this.binarySector.mechanicalPlanetPos);
+            if ((distFromOutpost >= tripTotal * 0.45 && distToMech <= tripTotal * 0.62) || distToMech < 5600) {
+                this.ch2State.cutscene1Played = true;
+                this._playKhyronNearMissCutscene();
+                return;
+            }
+        }
+
+        // Mission 2.3 / 2.4 Physical 3D Tow Rope physics if Option A chosen
+        if (this.ch2State.helpedKhyron === true && this.binarySector.towActive && !this.ch2State.towedToMech) {
+            const kGroup = this.binarySector.khyronGroup;
+            if (kGroup) {
+                const fwd = this.ship.getForward();
+                const desiredPos = shipPos.clone().addScaledVector(fwd, -110).add(new THREE.Vector3(0, 10, 0));
+                kGroup.position.lerp(desiredPos, Math.min(1, dt * 3.0));
+                kGroup.lookAt(shipPos);
+                const khFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(kGroup.quaternion).normalize();
+                const shipHitch = shipPos.clone().addScaledVector(fwd, -9.5).add(new THREE.Vector3(0, -0.5, 0));
+                const khNose = kGroup.position.clone().addScaledVector(khFwd, 6.8);
+                this.binarySector.updateTowBeam(shipHitch, khNose);
+            }
+        }
+
+        // Mission 2.5: Step 1 -> Activate Khyron's Gate KS-4 first (if Option A), Step 2 -> Escape through Gate BX-9
+        if (mission === '2.5') {
+            if (this.ch2State.helpedKhyron === true && this.gateKS4 && !this.ch2State.gateKS4Activated) {
+                const kGroup = this.binarySector.khyronGroup;
+                if (kGroup) {
+                    const standby = this.binarySector.gateKS4Pos.clone().add(new THREE.Vector3(75, 18, 95));
+                    kGroup.position.lerp(standby, Math.min(1, dt * 1.4));
+                    kGroup.lookAt(this.binarySector.gateKS4Pos);
+                }
+                const distToKS4 = shipPos.distanceTo(this.gateKS4.getPosition());
+                if (distToKS4 < 175 && this.engine.input.isPressed('KeyE')) {
+                    this._activateCh2GateKS4();
+                }
+            } else if (this.ch2State.helpedKhyron === true && this.binarySector.khyronGroup && !this.ch2State.khyronDeparted) {
+                const kGroup = this.binarySector.khyronGroup;
+                const gateKS4Pos = this.binarySector.gateKS4Pos;
+                const dirToGate = gateKS4Pos.clone().sub(kGroup.position);
+                if (dirToGate.length() > 60) {
+                    kGroup.position.addScaledVector(dirToGate.normalize(), Math.min(190 * dt, dirToGate.length()));
+                    kGroup.lookAt(gateKS4Pos);
+                } else {
+                    kGroup.visible = false;
+                    this.ch2State.khyronDeparted = true;
+                    UI.notify('KHYRON DEPARTED', 'Khyron jumped through Gate KS-4! Now race to Gate BX-9!', 'discovery', 4200);
+                }
+            }
+
+            if (this.gateBX9 && (!this.ch2State.helpedKhyron || this.ch2State.gateKS4Activated)) {
+                const distToGate = shipPos.distanceTo(this.gateBX9.getPosition());
+                if (distToGate < 950 && !this.ch2State.farewellPlayed && !this.dialogueSystem.isActive() && Characters.khyron) {
+                    this.ch2State.farewellPlayed = true;
+                    this.dialogueSystem.startConversation(Characters.khyron.getGateBX9Farewell(this.ch2State.helpedKhyron === true));
+                }
+                if (distToGate < 38 || (distToGate < 175 && this.engine.input.isPressed('KeyE'))) {
+                    this._initiateCh2GateJump();
+                }
+            }
+        }
+    }
+
+    _activateCh2GateKS4() {
+        if (!this.ch2State || this.ch2State.gateKS4Activated) return;
+        this.ch2State.gateKS4Activated = true;
+        if (this.gateKS4) this.gateKS4.setState('active');
+        if (this.gateBX9) this.gateBX9.setState('active');
+        if (this.audioManager && this.audioManager.initialized) this.audioManager.playDiscoveryChime();
+        if (this.storyManager) this.storyManager.setMission2_5Objectives(true, this.ch2State.helpedKhyron === true);
+        if (this.navSystem) this.navSystem.update(this.ship ? this.ship.getPosition() : null);
+        if (this.dialogueSystem && !this.dialogueSystem.isActive() && Characters.khyron) {
+            this.dialogueSystem.startConversation(Characters.khyron.getGateKS4ActivatedDialogue());
+        }
+        UI.notify('GATE KS-4 ACTIVE!', 'Khyron Jumpchain opened! Now activate Gate BX-9 & escape the White Dwarf!', 'discovery', 5000);
+        UI.setText('controls-hint', 'KHYRON ESCAPING KS-4! NOW RACE TO JUMP GATE BX-9 & PRESS [ E ]');
+    }
+
+    _applyPlasmaWaveImpact() {
+        const flashEl = document.getElementById('ch2-plasma-flash');
+        if (flashEl) {
+            flashEl.style.opacity = '1';
+            setTimeout(() => { flashEl.style.opacity = '0'; }, 360);
+        }
+        if (this.engine.state.chapter === 2 && this.engine.state.ship) {
+            this.engine.state.ship.shields = Math.max(0, this.engine.state.ship.shields - 8);
+            this.engine.state.ship.hull = Math.max(12, this.engine.state.ship.hull - 4);
+        }
+        if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+            this.audioManager.playAlert(0.9);
+        }
+        UI.notify('ORANGE PLASMA SURGE', 'Doomsday coronal shockwave swept the Binary Sector! Shields absorbed main impact.', 'warning', 4200);
+    }
+
+    _openCh2OutpostUpgradeBay() {
+        if (!this.ship || this.ship.docked) return;
+        this.ship.docked = true;
+        this.ship.velocity.set(0, 0, 0);
+        this.engine.input.setMode('ui');
+        this.engine.input.exitPointerLock();
+
+        const modal = document.getElementById('ch2-outpost-upgrade-modal');
+        if (!modal) return;
+        modal.style.display = 'flex';
+
+        const stateFlags = this.ch2State.outpostUpgrades;
+        const badge = document.getElementById('ch2-outpost-status-badge');
+        const launchBtn = document.getElementById('ch2-outpost-launch-btn');
+        const btnMap = [
+            { id: 'ch2-install-wingtips', key: 'wingtips', label: 'WINGTIPS ATTACHED ✓' },
+            { id: 'ch2-install-prow',     key: 'prow',     label: 'PROW ATTACHED ✓' },
+            { id: 'ch2-install-dorsal',   key: 'dorsal',   label: 'DORSAL ATTACHED ✓' }
+        ];
+
+        const syncUI = () => {
+            let count = 0;
+            btnMap.forEach(({ id, key, label }) => {
+                const btn = document.getElementById(id);
+                if (!btn) return;
+                if (stateFlags[key]) {
+                    count++;
+                    btn.textContent = label;
+                    btn.disabled = true;
+                    btn.style.borderColor = '#00ffaa';
+                    btn.style.color = '#00ffaa';
+                }
+            });
+            if (badge) badge.textContent = `${count} / 3 ATTACHED`;
+            if (launchBtn) {
+                const ready = count === 3;
+                launchBtn.disabled = !ready;
+                launchBtn.style.opacity = ready ? '1' : '0.45';
+                launchBtn.style.cursor = ready ? 'pointer' : 'not-allowed';
+            }
+        };
+
+        const installPart = (key) => {
+            if (stateFlags[key]) return;
+            this.ch2MiniGame.open(key, () => {
+                stateFlags[key] = true;
+                if (this.ship) this.ship.attachUpgradePart(key);
+                syncUI();
+            });
+        };
+
+        btnMap.forEach(({ id, key }) => {
+            const btn = document.getElementById(id);
+            if (btn) btn.onclick = () => installPart(key);
+        });
+
+        if (launchBtn) {
+            launchBtn.onclick = () => {
+                modal.style.display = 'none';
+                this.ship.docked = false;
+                if (this.interactionSystem) this.interactionSystem.cooldown = 3.0;
+                const outpostPos = this.binarySector.spaceOutpostPos.clone();
+                const mechPos = this.binarySector.mechanicalPlanetPos.clone();
+                const departPos = outpostPos.clone().add(new THREE.Vector3(-220, 40, -180));
+                const lookMat = new THREE.Matrix4().lookAt(departPos, mechPos, new THREE.Vector3(0, 1, 0));
+                this.ship.teleportTo(departPos, new THREE.Quaternion().setFromRotationMatrix(lookMat));
+                this.ship.velocity.copy(this.ship.getForward()).multiplyScalar(55);
+
+                this.engine.state.mission = '2.2';
+                if (this.storyManager) this.storyManager.setMission2_2Objectives();
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                this.engine.input.setMode('flight');
+
+                UI.notify('OUTPOST HARDPOINTS ONLINE', 'Wingtips, Prow & Dorsal mounts installed! Proceed to Mechanical Planet.', 'discovery', 5000);
+                UI.setText('controls-hint', 'MISSION 2.2: FLY TO MECHANICAL PLANET FOR HEAVY OVERHAUL | [SHIFT] BOOST');
+                FridayVoice.speak('Exterior hardpoints online. Plot course directly toward the Mechanical Planet foundry.');
+            };
+        }
+
+        syncUI();
+    }
+
+    _playKhyronNearMissCutscene() {
+        if (!this.binarySector || !this.ship) return;
+        this.ch2State.cutscene1Active = true;
+        this.ship._inputLocked = true;
+        const prevVel = this.ship.velocity.clone();
+        this.ship.velocity.set(0, 0, 0);
+
+        const wasCockpit = !!this.ship.cockpitView;
+        if (wasCockpit) {
+            this.ship.cockpitView = false;
+            if (this.ship.mesh) this.ship.mesh.visible = true;
+            if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = false;
+        }
+        this.engine.input.exitPointerLock();
+        this.engine.input.setMode('ui');
+
+        const cam = this.camera;
+        if (cam) cam.userData.cinematic = true;
+
+        const baseShipPos = this.ship.getPosition().clone();
+        const shipFwd = this.ship.getForward().clone().normalize();
+        const shipRight = this.ship.getRight().clone().normalize();
+        const shipUp = new THREE.Vector3(0, 1, 0);
+
+        const kGroup = this.binarySector.khyronGroup;
+        if (kGroup) {
+            kGroup.visible = true;
+            kGroup.position.copy(baseShipPos).addScaledVector(shipFwd, 460).add(new THREE.Vector3(16, 12, 0));
+            kGroup.lookAt(baseShipPos);
+        }
+
+        // Bright 3-point + fire-glow lighting rig so Khyron's burning damaged ship is 100% vividly lit!
+        const cLights = new THREE.Group();
+        const kKeyLight = new THREE.DirectionalLight(0xffffff, 3.0);
+        kKeyLight.position.copy(baseShipPos).addScaledVector(shipFwd, 120).add(new THREE.Vector3(120, 180, -80));
+        const kRimLight = new THREE.DirectionalLight(0x66ddff, 2.2);
+        kRimLight.position.copy(baseShipPos).addScaledVector(shipFwd, 620).add(new THREE.Vector3(-120, -40, 100));
+        const kFireLight = new THREE.PointLight(0xff7722, 6.5, 240, 0.8);
+        cLights.add(kKeyLight, kRimLight, kFireLight);
+        this.spaceScene.add(cLights);
+
+        const overlay = document.getElementById('ch2-khyron-cutscene-overlay');
+        const radarBadge = document.getElementById('ch2-cutscene1-radar');
+        const qteStage = document.getElementById('ch2-qte-stage');
+        const targetEl = document.getElementById('ch2-qte-target');
+        const ringFillEl = document.getElementById('ch2-qte-ring-fill');
+        const cursorEl = document.getElementById('ch2-qte-cursor');
+        const timerFillEl = document.getElementById('ch2-qte-timer-fill');
+        const statusEl = document.getElementById('ch2-qte-status');
+        const headlineEl = document.getElementById('ch2-khyron-headline');
+        const minimapEl = document.getElementById('hud-minimap');
+        if (minimapEl) minimapEl.style.boxShadow = '0 0 28px rgba(255,40,40,0.85)';
+
+        UI.notify('⚠ RADAR BOGEY LOCK', 'Unknown object inbound dead ahead on radar!', 'danger', 4500);
+        FridayVoice.speak("Wait—something just appeared on our radar map! Unknown burning fighter hurtling dead ahead!", 'friday');
+        if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+            this.audioManager.playAlert(0.9);
+        }
+
+        const radarDuration = 2200;
+        const qteDuration = 7200;
+        const dodgeDuration = 2500;
+        const startTime = performance.now();
+        let phase = 'radar'; // 'radar' -> 'qte' -> 'dodge' | 'fail'
+        let phaseStart = startTime;
+        let lockProgress = 0;
+        let eHeld = false;
+        let mouseX = window.innerWidth * 0.35;
+        let mouseY = window.innerHeight * 0.62;
+        let finished = false;
+        let rafId = null;
+
+        const onMouseMove = (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+        };
+        const onKeyDown = (e) => {
+            if (e.code === 'KeyE') eHeld = true;
+            if (e.code === 'KeyT' || e.code === 'Escape') cleanup(true);
+        };
+        const onKeyUp = (e) => {
+            if (e.code === 'KeyE') eHeld = false;
+        };
+
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('keydown', onKeyDown);
+        window.addEventListener('keyup', onKeyUp);
+
+        const cleanup = (success) => {
+            if (finished) return;
+            finished = true;
+            if (rafId) cancelAnimationFrame(rafId);
+            window.removeEventListener('mousemove', onMouseMove);
+            window.removeEventListener('keydown', onKeyDown);
+            window.removeEventListener('keyup', onKeyUp);
+
+            if (overlay) overlay.style.display = 'none';
+            if (qteStage) qteStage.style.display = 'none';
+            if (radarBadge) radarBadge.style.opacity = '1';
+            if (minimapEl) minimapEl.style.boxShadow = '';
+            if (cLights.parent) cLights.parent.remove(cLights);
+            if (cam) cam.userData.cinematic = false;
+
+            this.ch2State.cutscene1Active = false;
+            this.ship._inputLocked = false;
+            if (wasCockpit) {
+                this.ship.cockpitView = true;
+                if (this.ship.mesh) this.ship.mesh.visible = false;
+                if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = true;
+            }
+            this.engine.input.setMode('flight');
+
+            if (success) {
+                const settleShip = baseShipPos.clone().addScaledVector(shipRight, -24);
+                this.ship.position.copy(settleShip);
+                this.ship._updateMesh();
+                this.ship.velocity.copy(prevVel).multiplyScalar(0.2);
+                if (kGroup) {
+                    kGroup.visible = true;
+                    kGroup.position.copy(settleShip).addScaledVector(shipFwd, 165).addScaledVector(shipRight, 42).add(new THREE.Vector3(0, 8, 0));
+                    kGroup.rotation.set(0.18, 0.65, -0.32);
+                }
+                this.engine.state.mission = '2.3';
+                if (this.storyManager) this.storyManager.setMission2_3Objectives();
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                UI.notify('NEAR-MISS CLEARED', 'Crippled Jedi starfighter stalled ahead! Approach & press [E] to hail.', 'discovery', 5500);
+                UI.setText('controls-hint', "MISSION 2.3: FLY NEAR KHYRON'S SMOKING FIGHTER & PRESS [ E ] TO HAIL");
+            } else {
+                // Collision -> Restart Mission 2.2 approach corridor cleanly
+                const restartPos = this.binarySector.spaceOutpostPos.clone().lerp(this.binarySector.mechanicalPlanetPos, 0.25);
+                const lookMat = new THREE.Matrix4().lookAt(restartPos, this.binarySector.mechanicalPlanetPos, shipUp);
+                this.ship.teleportTo(restartPos, new THREE.Quaternion().setFromRotationMatrix(lookMat));
+                this.ship.velocity.copy(this.ship.getForward()).multiplyScalar(55);
+                if (kGroup) kGroup.visible = false;
+                this.ch2State.cutscene1Played = false;
+                this.engine.state.ship.hull = 100;
+                this.engine.state.ship.shields = 100;
+                this.engine.state.mission = '2.2';
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                UI.notify('MISSION 2.2 RESTARTED', 'Re-approaching Mechanical Planet corridor—watch your radar!', 'warning', 4500);
+            }
+        };
+
+        if (overlay) {
+            overlay.style.display = 'block';
+            if (radarBadge) radarBadge.style.opacity = '1';
+            if (qteStage) qteStage.style.display = 'none';
+            if (headlineEl) headlineEl.textContent = '⚠ RADAR CONTACT // SIGNAL ON INTERCEPT VECTOR';
+        }
+
+        let lastTs = startTime;
+        const animate = (now) => {
+            if (finished) return;
+            const dtSec = Math.min(0.05, (now - lastTs) / 1000);
+            lastTs = now;
+            const phaseElapsed = now - phaseStart;
+
+            if (phase === 'radar') {
+                const t = Math.min(1, phaseElapsed / radarDuration);
+                if (kGroup) {
+                    const kp = baseShipPos.clone().addScaledVector(shipFwd, 460 - t * 140).add(new THREE.Vector3(14, 10, 0));
+                    kGroup.position.copy(kp);
+                    kGroup.lookAt(baseShipPos);
+                    kGroup.rotation.z += 0.35;
+                    kFireLight.position.copy(kp).add(new THREE.Vector3(6, 5, 4));
+                }
+                if (cam) {
+                    // Steady low chase camera showing Milano + incoming bright speck ahead
+                    const cPos = baseShipPos.clone().addScaledVector(shipFwd, -34 + t * 8).addScaledVector(shipUp, 9);
+                    const cLook = baseShipPos.clone().addScaledVector(shipFwd, 180);
+                    cam.position.copy(cPos);
+                    cam.lookAt(cLook);
+                }
+                if (phaseElapsed >= radarDuration) {
+                    phase = 'qte';
+                    phaseStart = now;
+                    if (qteStage) qteStage.style.display = 'block';
+                    if (headlineEl) headlineEl.textContent = '🔥 BURNING FIGHTER INBOUND! HOLD [ E ] + DRAG CURSOR INTO CIRCLE!';
+                }
+            } else if (phase === 'qte') {
+                const t = Math.min(1, phaseElapsed / qteDuration);
+                const ease = t * (2 - t);
+                if (kGroup) {
+                    // Well-lit burning starfighter hurtling directly down the corridor toward Milano!
+                    const kp = baseShipPos.clone()
+                        .addScaledVector(shipFwd, 320 - ease * 270)
+                        .addScaledVector(shipUp, 4.5 - ease * 3.5);
+                    kGroup.position.copy(kp);
+                    kGroup.lookAt(baseShipPos);
+                    kGroup.rotation.z = Math.sin(now * 0.0022) * 0.38;
+                    kFireLight.position.copy(kp).add(new THREE.Vector3(4, 6, 4));
+                    kFireLight.intensity = 6.5 + Math.sin(now * 0.018) * 1.4;
+                }
+                if (cam) {
+                    // Smooth hero reverse-angle framing Milano + brightly lit incoming Khyron ahead!
+                    const cPos = baseShipPos.clone().addScaledVector(shipFwd, -38).addScaledVector(shipRight, -18).addScaledVector(shipUp, 9);
+                    const cLook = baseShipPos.clone().addScaledVector(shipFwd, 110);
+                    cam.position.lerp(cPos, Math.min(1, dtSec * 6));
+                    cam.lookAt(cLook);
+                }
+
+                // Target ring & manual Spider-Man cursor evaluation
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                const tx = w * (0.60 + Math.sin(now * 0.0018) * 0.045);
+                const ty = h * (0.46 + Math.cos(now * 0.0014) * 0.045);
+                if (targetEl) {
+                    targetEl.style.left = `${tx}px`;
+                    targetEl.style.top = `${ty}px`;
+                }
+                if (cursorEl) {
+                    cursorEl.style.left = `${mouseX}px`;
+                    cursorEl.style.top = `${mouseY}px`;
+                }
+
+                const distPx = Math.hypot(mouseX - tx, mouseY - ty);
+                const inside = distPx <= 68;
+                const activeE = eHeld || (this.engine && this.engine.input && this.engine.input.isDown('KeyE'));
+
+                if (inside && activeE) {
+                    lockProgress = Math.min(1, lockProgress + dtSec / 0.55);
+                    if (statusEl) {
+                        statusEl.textContent = `EVASION LOCKING... ${Math.round(lockProgress * 100)}%`;
+                        statusEl.style.color = '#00ffaa';
+                    }
+                    if (targetEl) targetEl.style.borderColor = '#00ffaa';
+                } else {
+                    lockProgress = Math.max(0, lockProgress - dtSec * 0.35);
+                    if (statusEl) {
+                        statusEl.textContent = inside ? 'NOW HOLD [ E ] TO ENGAGE BANKING THRUSTERS!' : 'HOLD [ E ] + DRAG CURSOR INTO EVASION CIRCLE';
+                        statusEl.style.color = inside ? '#ffd700' : '#ffffff';
+                    }
+                    if (targetEl) targetEl.style.borderColor = '#00e5ff';
+                }
+
+                if (ringFillEl) {
+                    ringFillEl.style.strokeDashoffset = String(339.29 * (1 - lockProgress));
+                }
+                if (timerFillEl) {
+                    timerFillEl.style.width = `${Math.max(0, (1 - t) * 100)}%`;
+                }
+
+                if (lockProgress >= 1.0) {
+                    phase = 'dodge';
+                    phaseStart = now;
+                    if (qteStage) qteStage.style.display = 'none';
+                    if (radarBadge) radarBadge.style.opacity = '0';
+                    if (headlineEl) headlineEl.textContent = '✓ EVASIVE ROLL ENGAGED — RAZOR-THIN NEAR MISS!';
+                    if (this.audioManager && this.audioManager.initialized) this.audioManager.playDiscoveryChime();
+                } else if (phaseElapsed >= qteDuration) {
+                    phase = 'fail';
+                    phaseStart = now;
+                    if (qteStage) qteStage.style.display = 'none';
+                    if (headlineEl) headlineEl.textContent = '✖ DIRECT COLLISION — RESTARTING INTERCEPT APPROACH...';
+                    this.engine.flashDamage();
+                    if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+                        this.audioManager.playAlert(1.0);
+                    }
+                }
+            } else if (phase === 'dodge') {
+                const t = Math.min(1, phaseElapsed / dodgeDuration);
+                const ease = 1 - Math.pow(1 - t, 3);
+                // Ships split smoothly port vs starboard past each other — zero collision, zero camera shake!
+                const mPos = baseShipPos.clone()
+                    .addScaledVector(shipFwd, ease * 26)
+                    .addScaledVector(shipRight, -ease * 28)
+                    .addScaledVector(shipUp, Math.sin(t * Math.PI) * 4);
+                this.ship.position.copy(mPos);
+                this.ship._updateMesh();
+                if (this.ship.mesh) this.ship.mesh.rotation.z = Math.sin(t * Math.PI) * 0.65;
+
+                if (kGroup) {
+                    const kEnd = baseShipPos.clone()
+                        .addScaledVector(shipFwd, 65 + ease * 115)
+                        .addScaledVector(shipRight, 20 + ease * 34)
+                        .add(new THREE.Vector3(0, 6, 0));
+                    kGroup.position.copy(kEnd);
+                    kGroup.rotation.z = -0.35 - Math.sin(t * Math.PI) * 0.35;
+                    kFireLight.position.copy(kEnd).add(new THREE.Vector3(4, 6, 4));
+                }
+                if (cam) {
+                    const cPos = baseShipPos.clone().addScaledVector(shipFwd, -44).addScaledVector(shipUp, 14);
+                    const cLook = baseShipPos.clone().addScaledVector(shipFwd, 55);
+                    cam.position.lerp(cPos, Math.min(1, dtSec * 4));
+                    cam.lookAt(cLook);
+                }
+                if (phaseElapsed >= dodgeDuration) {
+                    cleanup(true);
+                    return;
+                }
+            } else if (phase === 'fail') {
+                if (phaseElapsed >= 1650) {
+                    cleanup(false);
+                    return;
+                }
+            }
+
+            rafId = requestAnimationFrame(animate);
+        };
+
+        rafId = requestAnimationFrame(animate);
+    }
+
+    _openKhyronChoiceEncounter() {
+        if (this.ch2State.choiceOpen || !Characters.khyron) return;
+        this.ch2State.choiceOpen = true;
+        this.ship.velocity.set(0, 0, 0);
+
+        const convo = Characters.khyron.getKhyronEncounter((choice) => {
+            this.ch2State.choiceOpen = false;
+            if (choice === true || choice === 'help') {
+                this.ch2State.helpedKhyron = true;
+                this.binarySector.towActive = true;
+                UI.showConsequence('3D TOW ROPE CLAMPED — ESCORTING KHYRON TO MECHANICAL PLANET');
+                UI.setText('controls-hint', 'MISSION 2.4: TOW KHYRON TO MECHANICAL PLANET & DOCK [ E ]');
+                this._startCh2TowFlightSubtitles();
+            } else {
+                this.ch2State.helpedKhyron = false;
+                this.binarySector.towActive = false;
+                UI.showConsequence('PRIORITY SOLO TRANSIT — PROCEEDING TO MECHANICAL PLANET');
+                UI.setText('controls-hint', 'MISSION 2.4: FLY TO MECHANICAL PLANET & DOCK [ E ]');
+                if (this.dialogueSystem && !this.dialogueSystem.isActive()) {
+                    setTimeout(() => {
+                        this.dialogueSystem.startConversation(Characters.khyron.getKhyronLeaveNode());
+                    }, 400);
+                }
+            }
+
+            this.engine.state.mission = '2.4';
+            if (this.storyManager) this.storyManager.setMission2_4Objectives(this.ch2State.helpedKhyron);
+            if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+        });
+
+        this.dialogueSystem.startConversation(convo);
+    }
+
+    _startCh2TowFlightSubtitles() {
+        this._stopCh2TowFlightSubtitles();
+        const box = document.getElementById('ch2-flight-subtitle');
+        const spk = document.getElementById('ch2-sub-speaker');
+        const txt = document.getElementById('ch2-sub-text');
+        if (!box || !spk || !txt) return;
+
+        const lines = [
+            { at: 700,   speaker: 'FRIDAY [AI]', color: '#00e5ff', text: "Eliron, pulling an unidentified vessel drops our boost efficiency and drains heat capacity. Protocol warns against towing strangers in a destabilizing sector." },
+            { at: 6800,  speaker: 'ELIRON',      color: '#ffd700', text: "Forget protocol, FRIDAY — we're not leaving another pilot stranded out here. Hang tight back there... who are you, and who did that to your ship?" },
+            { at: 13200, speaker: 'KHYRON',      color: '#00ffaa', text: "Name's Khyron, outer-rim recon. Dark-hull fighters with black smoke trails ambushed my wing near the White Dwarf. Keep towing steady toward the foundry." },
+            { at: 20200, speaker: 'ELIRON',      color: '#ffd700', text: "Black smoke fighters? Copy that, Khyron — once we reach the Mechanical Planet bay ahead, we'll patch both our ships and figure this out." },
+            { at: 26200, speaker: 'FRIDAY [AI]', color: '#00e5ff', text: "3D grapple clamp holding steady. Approach the Mechanical Planet foundry entrance and press [E] to dock." }
+        ];
+
+        this._towSubTimers = [];
+        lines.forEach((line) => {
+            const id = setTimeout(() => {
+                if (!this.binarySector || !this.binarySector.towActive || this.ship?.docked) return;
+                spk.textContent = line.speaker;
+                spk.style.color = line.color;
+                txt.textContent = line.text;
+                box.style.display = 'block';
+                FridayVoice.speak(line.text, line.speaker);
+            }, line.at);
+            this._towSubTimers.push(id);
+        });
+        const endId = setTimeout(() => {
+            box.style.display = 'none';
+        }, 32000);
+        this._towSubTimers.push(endId);
+    }
+
+    _stopCh2TowFlightSubtitles() {
+        if (this._towSubTimers) {
+            this._towSubTimers.forEach(id => clearTimeout(id));
+            this._towSubTimers = [];
+        }
+        const box = document.getElementById('ch2-flight-subtitle');
+        if (box) box.style.display = 'none';
+    }
+
+    _openCh2MechBay() {
+        if (!this.ship || this.ship.docked) return;
+        this._stopCh2TowFlightSubtitles();
+        this.ship.docked = true;
+        this.ship.velocity.set(0, 0, 0);
+        this.ch2State.towedToMech = true;
+        this.binarySector.towActive = false;
+        this.engine.state.mission = '2.4';
+        this.engine.input.setMode('ui');
+        this.engine.input.exitPointerLock();
+
+        if (!this.ch2State.mechPhase) this.ch2State.mechPhase = 1;
+
+        const modal = document.getElementById('ch2-mech-bay-modal');
+        if (!modal) return;
+        modal.style.display = 'flex';
+
+        const phaseBadge = document.getElementById('ch2-mech-phase-badge');
+        const descEl = document.getElementById('ch2-mech-desc');
+        const plasmaBtn = document.getElementById('ch2-install-plasma');
+        const overdriveBtn = document.getElementById('ch2-install-overdrive');
+        const khyronCard = document.getElementById('ch2-khyron-repair-card');
+        const khyronDesc = document.getElementById('ch2-khyron-repair-desc');
+        const khyronBtn = document.getElementById('ch2-repair-khyron-btn');
+        const launchBtn = document.getElementById('ch2-mech-launch-btn');
+
+        const flags = this.ch2State.mechUpgrades;
+        const helped = this.ch2State.helpedKhyron === true;
+
+        const syncMechUI = () => {
+            if (phaseBadge) {
+                phaseBadge.textContent = this.ch2State.cutscene2Played
+                    ? 'PHASE 2 // SUPERNOVA EMERGENCY FINISH'
+                    : 'PHASE 1 // PRIMARY MOUNT';
+            }
+            if (descEl) {
+                descEl.textContent = this.ch2State.cutscene2Played
+                    ? 'WARNING: The White Dwarf has destabilized! Finish all remaining foundry repairs immediately and race to Jump Gate BX-9 before the 10:00 detonation!'
+                    : 'Automated foundry gantries are aligning Milano for the heavy Quad Plasma Belly Cannon and Overdrive Engine Pods.';
+            }
+
+            if (plasmaBtn && flags.plasma_belly) {
+                plasmaBtn.textContent = 'PLASMA GUN MOUNTED ✓';
+                plasmaBtn.disabled = true;
+                plasmaBtn.style.borderColor = '#00ffaa';
+                plasmaBtn.style.color = '#00ffaa';
+            }
+            if (overdriveBtn && flags.overdrive) {
+                overdriveBtn.textContent = 'OVERDRIVE PODS MOUNTED ✓';
+                overdriveBtn.disabled = true;
+                overdriveBtn.style.borderColor = '#00ffaa';
+                overdriveBtn.style.color = '#00ffaa';
+            }
+            if (khyronCard && khyronBtn) {
+                if (!helped) {
+                    khyronDesc.textContent = 'Pilot Khyron not present in bay (solo transit chosen).';
+                    khyronBtn.textContent = 'SKIPPED (SOLO)';
+                    khyronBtn.disabled = true;
+                    khyronBtn.style.opacity = '0.5';
+                } else if (flags.khyron_repaired) {
+                    khyronBtn.textContent = 'KHYRON REPAIRED ✓';
+                    khyronBtn.disabled = true;
+                }
+            }
+
+            const allDone = flags.plasma_belly && flags.overdrive && (!helped || flags.khyron_repaired);
+            if (launchBtn) {
+                const canLaunch = allDone && this.ch2State.cutscene2Played;
+                launchBtn.disabled = !canLaunch;
+                launchBtn.style.opacity = canLaunch ? '1' : '0.45';
+                launchBtn.style.cursor = canLaunch ? 'pointer' : 'not-allowed';
+            }
+        };
+
+        const maybeTriggerCutscene2 = () => {
+            if (!this.ch2State.cutscene2Played && (flags.plasma_belly || flags.overdrive)) {
+                this.ch2State.cutscene2Played = true;
+                modal.style.display = 'none';
+                this._playWhiteDwarfFlareCutscene(() => {
+                    modal.style.display = 'flex';
+                    this.engine.input.setMode('ui');
+                    this.engine.input.exitPointerLock();
+                    syncMechUI();
+                });
+            }
+        };
+
+        if (plasmaBtn) {
+            plasmaBtn.onclick = () => {
+                if (flags.plasma_belly) return;
+                this.ch2MiniGame.open('plasma_belly', () => {
+                    flags.plasma_belly = true;
+                    if (this.ship) this.ship.attachUpgradePart('plasma_belly');
+                    syncMechUI();
+                    maybeTriggerCutscene2();
+                });
+            };
+        }
+
+        if (overdriveBtn) {
+            overdriveBtn.onclick = () => {
+                if (flags.overdrive) return;
+                this.ch2MiniGame.open('overdrive', () => {
+                    flags.overdrive = true;
+                    if (this.ship) this.ship.attachUpgradePart('overdrive');
+                    syncMechUI();
+                    maybeTriggerCutscene2();
+                });
+            };
+        }
+
+        if (khyronBtn) {
+            khyronBtn.onclick = () => {
+                if (!helped || flags.khyron_repaired) return;
+                this.ch2MiniGame.open('khyron_repair', () => {
+                    flags.khyron_repaired = true;
+                    if (this.binarySector && typeof this.binarySector.repairKhyronShip === 'function') {
+                        this.binarySector.repairKhyronShip();
+                    }
+                    syncMechUI();
+                });
+            };
+        }
+
+        if (launchBtn) {
+            launchBtn.onclick = () => {
+                modal.style.display = 'none';
+                this.ship.docked = false;
+                if (this.interactionSystem) this.interactionSystem.cooldown = 3.0;
+
+                const mechPos = this.binarySector.mechanicalPlanetPos.clone();
+                const departPos = mechPos.clone().add(new THREE.Vector3(-180, 75, 420));
+                const gatePos = helped ? this.binarySector.gateKS4Pos.clone() : this.binarySector.gateBX9Pos.clone();
+                const lookMat = new THREE.Matrix4().lookAt(departPos, gatePos, new THREE.Vector3(0, 1, 0));
+                this.ship.teleportTo(departPos, new THREE.Quaternion().setFromRotationMatrix(lookMat));
+                this.ship.velocity.copy(this.ship.getForward()).multiplyScalar(70);
+
+                if (helped && this.binarySector.khyronGroup) {
+                    this.binarySector.khyronGroup.position.copy(departPos).add(new THREE.Vector3(55, 8, -25));
+                    this.binarySector.khyronGroup.visible = true;
+                }
+
+                this.engine.state.mission = '2.5';
+                if (helped && this.gateKS4) this.gateKS4.setState('charged');
+                if (this.gateBX9) this.gateBX9.setState(helped ? 'discovered' : 'active');
+                if (this.storyManager) this.storyManager.setMission2_5Objectives(false, helped);
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                this.engine.input.setMode('flight');
+
+                if (helped && this.dialogueSystem && !this.dialogueSystem.isActive() && Characters.khyron) {
+                    setTimeout(() => {
+                        this.dialogueSystem.startConversation(Characters.khyron.getPostRepairDebrief(true));
+                    }, 500);
+                }
+
+                UI.notify(
+                    'ESCAPE RUN STARTED',
+                    helped
+                        ? 'Power Khyron’s Gate KS-4 [E] first, then race through Gate BX-9 before detonation!'
+                        : 'Race to Jump Gate BX-9 before the 10:00 White Dwarf Supernova!',
+                    'danger',
+                    6000
+                );
+                UI.setText(
+                    'controls-hint',
+                    helped
+                        ? 'MISSION 2.5: FLY TO KHYRON GATE KS-4 [ E ] -> THEN JUMP GATE BX-9 [ E ]'
+                        : 'MISSION 2.5: RACE TO JUMP GATE BX-9 | [SHIFT] OVERDRIVE BOOST | [E] ENTER PORTAL'
+                );
+            };
+        }
+
+        syncMechUI();
+    }
+
+    _playWhiteDwarfFlareCutscene(onComplete) {
+        if (!this.binarySector) {
+            if (onComplete) onComplete();
+            return;
+        }
+        this.ch2State.cutscene2Active = true;
+        this.ship._inputLocked = true;
+        this.binarySector.whiteDwarfDestabilized = true;
+
+        const wdPos = this.binarySector.whiteDwarfPos.clone();
+        const cam = this.camera;
+        if (cam) cam.userData.cinematic = true;
+        const startTime = performance.now();
+        const duration = 9500;
+        let firstWaveFired = false;
+        let finished = false;
+        let rafId = null;
+
+        UI.notify('⚠ WHITE DWARF DESTABILIZING', 'Core accretion shell rupturing! Scan locked onto remnant. [T] Skip', 'danger', 5500);
+        FridayVoice.speak('Massive plasma spike! Look at the White Dwarf — a runaway Type-1A eruption has begun! Ten minutes to sector detonation!', 'friday');
+
+        const finishCutscene = () => {
+            if (finished) return;
+            finished = true;
+            window.removeEventListener('keydown', onSkip);
+            if (rafId) cancelAnimationFrame(rafId);
+
+            this.ch2State.cutscene2Active = false;
+            if (cam) cam.userData.cinematic = false;
+            this.ship._inputLocked = false;
+            this.ch2State.collapseActive = true;
+            this.ch2State.collapseTimer = 600;
+            this.ch2State.waveTimer = 120;
+
+            const ch2Hud = document.getElementById('ch2-countdown-hud');
+            if (ch2Hud) ch2Hud.style.display = 'block';
+
+            if (!firstWaveFired) {
+                firstWaveFired = true;
+                this.binarySector.triggerOrangePlasmaWave(() => this._applyPlasmaWaveImpact());
+            }
+
+            if (onComplete) onComplete();
+        };
+
+        const onSkip = (e) => {
+            if (e.code === 'KeyT' || e.code === 'Escape') finishCutscene();
+        };
+        window.addEventListener('keydown', onSkip);
+
+        const animate = () => {
+            if (finished) return;
+            const elapsed = performance.now() - startTime;
+            const t = Math.min(1, elapsed / duration);
+            if (t >= 1) {
+                finishCutscene();
+                return;
+            }
+
+            // Trigger 1st Doomsday Orange Plasma Shockwave right at 35% of the cutscene!
+            if (t >= 0.35 && !firstWaveFired) {
+                firstWaveFired = true;
+                this.binarySector.triggerOrangePlasmaWave(() => this._applyPlasmaWaveImpact());
+                const flashEl = document.getElementById('ch2-plasma-flash');
+                if (flashEl) {
+                    flashEl.style.opacity = '0.85';
+                    setTimeout(() => { flashEl.style.opacity = '0'; }, 350);
+                }
+            }
+
+            if (cam) {
+                // Smooth cubic ease-in-out orbital pan around White Dwarf (zero shake!)
+                const smooth = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+                const orbitAngle = smooth * 1.05 - 0.52;
+                const radius = 640 + smooth * 120;
+                cam.position.set(
+                    wdPos.x + Math.sin(orbitAngle) * radius,
+                    wdPos.y + 125 + Math.sin(smooth * Math.PI) * 35,
+                    wdPos.z + Math.cos(orbitAngle) * radius
+                );
+                cam.lookAt(wdPos);
+            }
+
+            rafId = requestAnimationFrame(animate);
+        };
+
+        rafId = requestAnimationFrame(animate);
+    }
+
+    _initiateCh2GateJump() {
+        if (this.ch2State.escapeComplete) return;
+        this.ch2State.escapeComplete = true;
+        this.ch2State.collapseActive = false;
+
+        if (this.ship) {
+            this.ship._inputLocked = true;
+            this.ship.velocity.set(0, 0, 0);
+        }
+        FridayVoice.stop();
+        if (this.dialogueSystem && this.dialogueSystem.isActive()) {
+            this.dialogueSystem.endConversation();
+        }
+        const ch2Hud = document.getElementById('ch2-countdown-hud');
+        if (ch2Hud) ch2Hud.style.display = 'none';
+
+        this._playChapter2ExplosionCutscene();
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // CHAPTER 2 FINALE: 10s BLENDER SUPERNOVA COLLAPSE MP4 CUTSCENE
+    // ═══════════════════════════════════════════════════════════
+    _playChapter2ExplosionCutscene() {
+        const overlay = document.getElementById('ch2-explosion-overlay');
+        const video = document.getElementById('ch2-explosion-video');
+        const skipBtn = document.getElementById('ch2-explosion-skip-btn');
+
+        let done = false;
+        let onSkip = null;
+        let fallbackTimer = null;
+
+        const finishCh2 = () => {
+            if (done) return;
+            done = true;
+            if (fallbackTimer) clearTimeout(fallbackTimer);
+            if (onSkip) window.removeEventListener('keydown', onSkip);
+            if (skipBtn) skipBtn.onclick = null;
+            if (video) {
+                video.pause();
+                video.onended = null;
+                video.onerror = null;
+            }
+            if (overlay) overlay.style.display = 'none';
+            if (this.engine) this.engine.renderSuspended = false;
+
+            this.engine.state.chapter2Complete = true;
+            UI.showChapterTitle('CHAPTER 2 COMPLETE', 'A NEW ALLY // BINARY SECTOR CONSUMED');
+            UI.notify('CHAPTER 2 CLEARED!', 'Binary Star Sector collapsed behind you! Ready for Chapter 3.', 'discovery', 7000);
+            UI.setText('controls-hint', 'CHAPTER 2 COMPLETE — READY FOR CHAPTER 3 | PRESS [ALT+J] TO TEST AGAIN');
+            this.engine.emit('chapter2-complete');
+        };
+
+        if (overlay && video) {
+            overlay.style.display = 'block';
+            if (this.engine) this.engine.renderSuspended = true;
+            video.currentTime = 0;
+            video.onended = finishCh2;
+            video.onerror = finishCh2;
+            onSkip = (e) => {
+                if (e.code === 'KeyT' || e.code === 'Escape') finishCh2();
+            };
+            window.addEventListener('keydown', onSkip);
+            if (skipBtn) skipBtn.onclick = finishCh2;
+            fallbackTimer = setTimeout(finishCh2, 10800);
+            const p = video.play();
+            if (p !== undefined) p.catch(() => {});
+        } else {
+            finishCh2();
         }
     }
 

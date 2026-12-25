@@ -4,20 +4,41 @@
 // ═══════════════════════════════════════════════════════════
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MathUtils as MU, UI } from '../core/engine.js';
-import { createMoon } from '../world/space.js?v=20261224-12';
+import { createMoon } from '../world/space.js?v=20261225-7';
+
+let _stargateTemplatePromise = null;
+function loadStargateTemplate() {
+    if (!_stargateTemplatePromise) {
+        const loader = new GLTFLoader();
+        _stargateTemplatePromise = new Promise((resolve, reject) => {
+            loader.load(
+                'assets/models/stargate.glb',
+                (gltf) => resolve(gltf.scene),
+                undefined,
+                (err) => {
+                    _stargateTemplatePromise = null;
+                    reject(err);
+                }
+            );
+        });
+    }
+    return _stargateTemplatePromise;
+}
 
 // ── JUMPCHAIN GATE ─────────────────────────────────────────
 
 export class JumpchainGate {
     constructor(scene, position, config = {}) {
+        const cfg = (typeof config === 'string') ? { name: config } : (config || {});
         this.scene = scene;
         this.config = {
             name: 'Unknown Gate',
             radius: 30,
             state: 'dormant', // dormant, discovered, repairing, charged, active
             destination: null,
-            ...config
+            ...cfg
         };
 
         this.state = this.config.state;
@@ -34,7 +55,8 @@ export class JumpchainGate {
     _build() {
         const r = this.config.radius;
 
-        // Main ring structure
+        // Lightweight temporary fallback group removed automatically once stargate.glb loads
+        this._fallbackGroup = new THREE.Group();
         const ringGeo = new THREE.TorusGeometry(r, r * 0.06, 8, 64);
         this.ringMat = new THREE.MeshStandardMaterial({
             color: 0x334455,
@@ -43,9 +65,8 @@ export class JumpchainGate {
             emissive: 0x000000
         });
         this.ring = new THREE.Mesh(ringGeo, this.ringMat);
-        this.group.add(this.ring);
+        this._fallbackGroup.add(this.ring);
 
-        // Inner detail ring
         const innerRingGeo = new THREE.TorusGeometry(r * 0.85, r * 0.03, 6, 64);
         const innerRingMat = new THREE.MeshStandardMaterial({
             color: 0x445566,
@@ -54,60 +75,95 @@ export class JumpchainGate {
             emissive: 0x111122
         });
         this.innerRing = new THREE.Mesh(innerRingGeo, innerRingMat);
-        this.group.add(this.innerRing);
-
-        // Structural supports (4 pylons)
-        for (let i = 0; i < 4; i++) {
-            const angle = (i / 4) * Math.PI * 2;
-            const pylonGeo = new THREE.BoxGeometry(r * 0.04, r * 0.2, r * 0.12);
-            const pylon = new THREE.Mesh(pylonGeo, this.ringMat);
-            pylon.position.set(
-                Math.cos(angle) * r,
-                Math.sin(angle) * r,
-                0
-            );
-            pylon.lookAt(this.group.position);
-            this.group.add(pylon);
-
-            // Pylon energy nodes
-            const nodeGeo = new THREE.SphereGeometry(r * 0.03, 8, 8);
-            this.nodeMat = new THREE.MeshBasicMaterial({
-                color: 0x443300,
-                transparent: true,
-                opacity: 0.5,
-                blending: THREE.AdditiveBlending
-            });
-            const node = new THREE.Mesh(nodeGeo, this.nodeMat.clone());
-            node.position.copy(pylon.position);
-            node.name = `gate-node-${i}`;
-            this.group.add(node);
-        }
-
-        // Energy field (dormant - invisible, active - visible)
-        const fieldGeo = new THREE.CircleGeometry(r * 0.82, 32);
-        this.fieldMat = new THREE.MeshBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0,
-            side: THREE.DoubleSide,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false
-        });
-        this.field = new THREE.Mesh(fieldGeo, this.fieldMat);
-        this.group.add(this.field);
+        this._fallbackGroup.add(this.innerRing);
+        this.group.add(this._fallbackGroup);
 
         // Energy particles inside gate
         this.energyParticles = this._createEnergyParticles(r);
         this.group.add(this.energyParticles.mesh);
 
-        // Gate light
-        this.gateLight = new THREE.PointLight(0xe8f4ff, 0, r * 3);
+        // Gate light (slightly forward along +Z so portal energy illuminates the front ring)
+        this.gateLight = new THREE.PointLight(0x88dcff, 0, r * 3.5);
+        this.gateLight.position.set(0, 0, r * 0.65);
         this.group.add(this.gateLight);
 
         // Approach detection sphere (invisible)
         this.approachRadius = r * 3;
 
+        // Load real 3D stargate.glb asset and replace procedural torus rings
+        this.stargateModel = null;
+        this.stargatePortal = null;
+        this.stargateInnerRing = null;
+        this._gateMats = [];
+        loadStargateTemplate()
+            .then((template) => this._attachStargateModel(template))
+            .catch((err) => console.warn('Could not load assets/models/stargate.glb, keeping fallback gate:', err));
+
         // Update visual state
+        this._updateVisualState();
+    }
+
+    _attachStargateModel(template) {
+        const r = this.config.radius;
+        const model = template.clone(true);
+        model.name = 'stargate-3d-model';
+
+        // Clone materials per gate instance so dormant/active states stay independent across gates
+        model.traverse((child) => {
+            if (!child.isMesh) return;
+            child.castShadow = true;
+            child.receiveShadow = true;
+            if (child.material) {
+                const cloned = Array.isArray(child.material)
+                    ? child.material.map(m => m.clone())
+                    : child.material.clone();
+                child.material = cloned;
+            }
+            const cname = (child.name || '').toLowerCase();
+            if (cname.includes('portal')) {
+                this.stargatePortal = child;
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                mats.forEach((m) => {
+                    if (!m) return;
+                    m.transparent = true;
+                    m.side = THREE.DoubleSide;
+                    m.depthWrite = false;
+                });
+            } else {
+                if (cname.includes('ring_02')) {
+                    this.stargateInnerRing = child;
+                }
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                mats.forEach((m) => {
+                    if (m) this._gateMats.push(m);
+                });
+            }
+        });
+
+        // Scale uniformly so gate diameter fits ~2.25 * radius cleanly
+        // stargate.glb's open blue portal faces local +Z; solid back wall faces -Z
+        model.rotation.y = 0;
+        model.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(model);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = (r * 2.25) / maxDim;
+        model.scale.multiplyScalar(scale);
+
+        model.updateMatrixWorld(true);
+        const box2 = new THREE.Box3().setFromObject(model);
+        const center = new THREE.Vector3();
+        box2.getCenter(center);
+        model.position.sub(center);
+
+        this.stargateModel = model;
+        this.group.add(model);
+
+        if (this._fallbackGroup) {
+            this.group.remove(this._fallbackGroup);
+            this._fallbackGroup = null;
+        }
         this._updateVisualState();
     }
 
@@ -148,59 +204,50 @@ export class JumpchainGate {
     }
 
     _updateVisualState() {
+        const setPortalOpacity = (op, visible = op > 0.01) => {
+            if (!this.stargatePortal) return;
+            this.stargatePortal.visible = visible;
+            const mats = Array.isArray(this.stargatePortal.material)
+                ? this.stargatePortal.material : [this.stargatePortal.material];
+            mats.forEach((m) => { if (m) m.opacity = op; });
+        };
+
         switch (this.state) {
             case 'dormant':
-                this.ringMat.emissive.setHex(0x000000);
-                this.fieldMat.opacity = 0;
+                if (this.ringMat) this.ringMat.emissive.setHex(0x000000);
+                setPortalOpacity(0.0, false);
                 this.gateLight.intensity = 0;
                 this.energyParticles.mesh.material.opacity = 0;
                 break;
 
             case 'discovered':
-                this.ringMat.emissive.setHex(0x111100);
-                this.fieldMat.opacity = 0;
-                this.gateLight.intensity = 0.3;
-                this.gateLight.color.setHex(0x665500);
-                this.energyParticles.mesh.material.opacity = 0.1;
-                // Nodes glow dimly
-                this.group.traverse(c => {
-                    if (c.name && c.name.startsWith('gate-node')) {
-                        c.material.color.setHex(0x665500);
-                        c.material.opacity = 0.5;
-                    }
-                });
+                if (this.ringMat) this.ringMat.emissive.setHex(0x111100);
+                setPortalOpacity(0.22, true);
+                this.gateLight.intensity = 0.4;
+                this.gateLight.color.setHex(0x6688aa);
+                this.energyParticles.mesh.material.opacity = 0.12;
                 break;
 
             case 'repairing':
-                this.ringMat.emissive.setHex(0x332200);
+                if (this.ringMat) this.ringMat.emissive.setHex(0x332200);
+                setPortalOpacity(0.40, true);
+                this.gateLight.intensity = 0.8;
                 break;
 
             case 'charged':
-                this.ringMat.emissive.setHex(0x223344);
-                this.fieldMat.opacity = 0.05;
-                this.gateLight.intensity = 1;
-                this.gateLight.color.setHex(0xe8f4ff);
-                this.energyParticles.mesh.material.opacity = 0.3;
-                this.group.traverse(c => {
-                    if (c.name && c.name.startsWith('gate-node')) {
-                        c.material.color.setHex(0xffffff);
-                        c.material.opacity = 0.8;
-                    }
-                });
+                if (this.ringMat) this.ringMat.emissive.setHex(0x223344);
+                setPortalOpacity(0.82, true);
+                this.gateLight.intensity = 1.4;
+                this.gateLight.color.setHex(0x88dcff);
+                this.energyParticles.mesh.material.opacity = 0.35;
                 break;
 
             case 'active':
-                this.ringMat.emissive.setHex(0x223344);
-                this.fieldMat.opacity = 0.15;
-                this.gateLight.intensity = 2;
-                this.gateLight.color.setHex(0xe8f4ff);
-                this.energyParticles.mesh.material.opacity = 0.5;
-                this.group.traverse(c => {
-                    if (c.name && c.name.startsWith('gate-node')) {
-                        c.material.color.setHex(0xffffff);
-                        c.material.opacity = 1;
-                    }
-                });
+                if (this.ringMat) this.ringMat.emissive.setHex(0x223344);
+                setPortalOpacity(0.95, true);
+                this.gateLight.intensity = 2.4;
+                this.gateLight.color.setHex(0x88dcff);
+                this.energyParticles.mesh.material.opacity = 0.55;
                 break;
         }
     }
@@ -213,14 +260,17 @@ export class JumpchainGate {
     update(dt) {
         this.energyPhase += dt;
 
-        // Rotate inner ring
-        this.innerRing.rotation.z += dt * 0.2;
+        // Rotate inner ring (Stargate Ring_02 when active/charged, or fallback ring)
+        if (this.stargateInnerRing && this.state !== 'dormant') {
+            this.stargateInnerRing.rotation.z += dt * (this.state === 'active' ? 0.25 : 0.08);
+        } else if (this.innerRing && this._fallbackGroup) {
+            this.innerRing.rotation.z += dt * 0.2;
+        }
 
         // Animate energy particles
         if (this.state !== 'dormant') {
             const pos = this.energyParticles.positions;
             const speeds = this.energyParticles.speeds;
-            const r = this.energyParticles.radius;
 
             for (let i = 0; i < this.energyParticles.count; i++) {
                 const angle = Math.atan2(pos[i * 3 + 1], pos[i * 3]) + dt * speeds[i];
@@ -234,12 +284,17 @@ export class JumpchainGate {
 
         // Active gate pulsing
         if (this.state === 'active') {
-            this.fieldMat.opacity = 0.1 + Math.sin(this.energyPhase * 2) * 0.05;
-            this.gateLight.intensity = 2 + Math.sin(this.energyPhase * 3) * 0.5;
+            if (this.stargatePortal && this.stargatePortal.visible) {
+                const op = 0.85 + Math.sin(this.energyPhase * 2.5) * 0.10;
+                const mats = Array.isArray(this.stargatePortal.material)
+                    ? this.stargatePortal.material : [this.stargatePortal.material];
+                mats.forEach((m) => { if (m) m.opacity = op; });
+            }
+            this.gateLight.intensity = 2.2 + Math.sin(this.energyPhase * 3) * 0.5;
         }
 
         // Charging animation
-        if (this.state === 'charged') {
+        if (this.state === 'charged' && this.ringMat) {
             const pulse = Math.sin(this.energyPhase * 4) * 0.5 + 0.5;
             this.ringMat.emissiveIntensity = 0.3 + pulse * 0.3;
         }
@@ -522,21 +577,34 @@ export class GateActivation {
 
         this.phase += dt / this.duration;
 
-        // Ramp up gate energy
+        // Ramp up gate energy safely across stargate.glb and fallback meshes
         const t = MU.clamp(this.phase, 0, 1);
-        this.gate.fieldMat.opacity = t * 0.2;
-        this.gate.gateLight.intensity = 1 + t * 4;
+        if (this.gate.fieldMat) this.gate.fieldMat.opacity = t * 0.2;
+        if (this.gate.stargatePortal) {
+            this.gate.stargatePortal.visible = true;
+            const mats = Array.isArray(this.gate.stargatePortal.material)
+                ? this.gate.stargatePortal.material : [this.gate.stargatePortal.material];
+            mats.forEach((m) => { if (m) m.opacity = 0.45 + t * 0.5; });
+        }
+        if (this.gate.gateLight) this.gate.gateLight.intensity = 1 + t * 4;
 
         // Rings spin faster
-        this.gate.innerRing.rotation.z += dt * (0.2 + t * 5);
+        if (this.gate.stargateInnerRing) {
+            this.gate.stargateInnerRing.rotation.z += dt * (0.2 + t * 5);
+        }
+        if (this.gate.innerRing) {
+            this.gate.innerRing.rotation.z += dt * (0.2 + t * 5);
+        }
 
         // Node glow intensifies
-        this.gate.group.traverse(c => {
-            if (c.name && c.name.startsWith('gate-node')) {
-                c.material.opacity = 0.5 + t * 0.5;
-                c.scale.setScalar(1 + t * 0.5);
-            }
-        });
+        if (this.gate.group) {
+            this.gate.group.traverse(c => {
+                if (c.name && c.name.startsWith('gate-node') && c.material) {
+                    c.material.opacity = 0.5 + t * 0.5;
+                    c.scale.setScalar(1 + t * 0.5);
+                }
+            });
+        }
 
         if (this.phase >= 1) {
             this.active = false;

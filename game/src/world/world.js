@@ -259,20 +259,25 @@ export class InteractionSystem {
         if (nearest !== this.currentTarget) {
             this.currentTarget = nearest;
             if (nearest) {
-                UI.showPrompt(`Press <kbd>${nearest.key}</kbd> to ${nearest.action} — ${nearest.name}`);
+                const dispKey = String(nearest.key || 'E').replace(/^Key/, '');
+                UI.showPrompt(`Press <kbd>${dispKey}</kbd> to ${nearest.action} — ${nearest.name}`);
             } else {
                 UI.hidePrompt();
             }
         }
 
-        // Check for interaction
-        if (this.currentTarget && this.engine.input.isPressed(`Key${this.currentTarget.key}`)) {
-            this.currentTarget.callback();
-            if (this.currentTarget.oneShot) {
-                this.currentTarget.used = true;
+        // Check for interaction (supports both 'E' and 'KeyE')
+        if (this.currentTarget) {
+            const k = String(this.currentTarget.key || 'E');
+            const code = k.startsWith('Key') ? k : `Key${k}`;
+            if (this.engine.input.isPressed(code)) {
+                this.currentTarget.callback();
+                if (this.currentTarget.oneShot) {
+                    this.currentTarget.used = true;
+                }
+                UI.hidePrompt();
+                this.currentTarget = null;
             }
-            UI.hidePrompt();
-            this.currentTarget = null;
         }
     }
 

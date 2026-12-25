@@ -3368,7 +3368,142 @@ html, body {
         <button id="solar-cutscene-skip-btn" type="button" style="position:absolute;top:24px;right:28px;z-index:3;padding:8px 16px;background:rgba(0,18,36,0.78);border:1px solid #00e5ff;color:#00e5ff;font-family:'Orbitron',monospace;font-size:12px;letter-spacing:2px;cursor:pointer;">SKIP [T]</button>
     </div>
 
+    <!-- ═══ CHAPTER 2: WHITE DWARF COLLAPSE HUD & PLASMA FLASH ═══ -->
+    <div id="ch2-countdown-hud" style="position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:420;display:none;background:rgba(14,8,12,0.84);border:1px solid rgba(255,140,40,0.65);border-radius:6px;padding:7px 20px;font-family:'Orbitron',monospace;text-align:center;box-shadow:0 0 24px rgba(255,110,20,0.35);pointer-events:none;backdrop-filter:blur(6px);">
+        <div style="font-size:10px;color:#ffb466;letter-spacing:2.5px;margin-bottom:2px;">⚠ WHITE DWARF TYPE-Ia COLLAPSE</div>
+        <div style="display:flex;align-items:center;justify-content:center;gap:18px;">
+            <div>
+                <span style="font-size:10px;color:#ff8844;letter-spacing:1.5px;">DETONATION IN </span>
+                <span id="ch2-collapse-timer" style="font-size:17px;font-weight:900;color:#ffffff;font-family:'Share Tech Mono',monospace;text-shadow:0 0 12px #ff6600;">10:00</span>
+            </div>
+            <div style="width:1px;height:18px;background:rgba(255,140,40,0.35);"></div>
+            <div>
+                <span style="font-size:10px;color:#ffd080;letter-spacing:1.5px;">NEXT PLASMA SURGE </span>
+                <span id="ch2-wave-timer" style="font-size:15px;font-weight:700;color:#ffae42;font-family:'Share Tech Mono',monospace;">02:00</span>
+            </div>
+        </div>
+    </div>
+    <div id="ch2-plasma-flash" style="position:fixed;inset:0;z-index:410;pointer-events:none;opacity:0;background:radial-gradient(circle at center, rgba(255,180,60,0.18) 0%, rgba(255,105,15,0.52) 68%, rgba(255,70,0,0.75) 100%);transition:opacity 0.25s ease-out;"></div>
+
+    <!-- ═══ CHAPTER 2: SECTOR SPACE OUTPOST UPGRADE BAY MODAL ═══ -->
+    <div id="ch2-outpost-upgrade-modal" style="position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;background:rgba(3,9,18,0.82);backdrop-filter:blur(8px);font-family:'Orbitron',monospace;">
+        <div style="width:min(760px,92vw);background:linear-gradient(155deg,rgba(8,22,42,0.97),rgba(4,12,24,0.98));border:1px solid #00e5ff;border-radius:10px;padding:24px 28px;box-shadow:0 0 42px rgba(0,229,255,0.28);color:#e6f7ff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(0,229,255,0.28);padding-bottom:12px;margin-bottom:14px;">
+                <div>
+                    <div style="font-size:11px;color:#5ce1e6;letter-spacing:3px;">SECTOR SPACE OUTPOST // DOCKING ARM</div>
+                    <h2 style="margin:4px 0 0;font-size:20px;color:#ffffff;letter-spacing:2px;">MILANO TACTICAL HARDPOINT RETROFIT</h2>
+                </div>
+                <span id="ch2-outpost-status-badge" style="font-size:11px;padding:5px 10px;border:1px solid #ffd700;color:#ffd700;border-radius:4px;">0 / 3 ATTACHED</span>
+            </div>
+            <p style="font-family:sans-serif;font-size:13.5px;line-height:1.55;color:#b8d7e8;margin:0 0 14px;">
+                Mounting armored combat hardpoints onto the outer hull shifts your <b>moment of inertia</b>—wide wingtip stabilizers absorb transverse shock while dorsal and prow arrays require balanced mass along the thrust axis.
+            </p>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px;">
+                <div class="ch2-part-card" style="background:rgba(0,30,54,0.65);border:1px solid rgba(0,229,255,0.3);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#00e5ff;margin-bottom:6px;">01. WINGTIP PODS</div>
+                    <div style="font-family:sans-serif;font-size:12px;color:#9fc2d6;margin-bottom:12px;">Outer-wing plasma stabilizers & armored rails (`upgrade_wingtips`).</div>
+                    <button id="ch2-install-wingtips" type="button" style="width:100%;padding:8px;background:rgba(0,229,255,0.16);border:1px solid #00e5ff;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">ATTACH WINGTIPS</button>
+                </div>
+                <div class="ch2-part-card" style="background:rgba(0,30,54,0.65);border:1px solid rgba(0,229,255,0.3);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#00e5ff;margin-bottom:6px;">02. PROW LANCES</div>
+                    <div style="font-family:sans-serif;font-size:12px;color:#9fc2d6;margin-bottom:12px;">Forward kinetic/particle nose hardpoints (`upgrade_prow_lances`).</div>
+                    <button id="ch2-install-prow" type="button" style="width:100%;padding:8px;background:rgba(0,229,255,0.16);border:1px solid #00e5ff;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">ATTACH PROW</button>
+                </div>
+                <div class="ch2-part-card" style="background:rgba(0,30,54,0.65);border:1px solid rgba(0,229,255,0.3);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#00e5ff;margin-bottom:6px;">03. DORSAL TURRET</div>
+                    <div style="font-family:sans-serif;font-size:12px;color:#9fc2d6;margin-bottom:12px;">360° upper hull spine emitter (`upgrade_dorsal_turret`).</div>
+                    <button id="ch2-install-dorsal" type="button" style="width:100%;padding:8px;background:rgba(0,229,255,0.16);border:1px solid #00e5ff;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">ATTACH DORSAL</button>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;">
+                <button id="ch2-outpost-launch-btn" type="button" disabled style="padding:11px 24px;background:rgba(0,255,170,0.18);border:1px solid #00ffaa;color:#00ffaa;font-family:'Orbitron',monospace;font-size:12px;font-weight:700;cursor:not-allowed;opacity:0.45;border-radius:4px;">UNDOCK TO MECHANICAL PLANET →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 2: MECHANICAL PLANET HEAVY DRYDOCK MODAL ═══ -->
+    <div id="ch2-mech-bay-modal" style="position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;background:rgba(4,9,18,0.84);backdrop-filter:blur(8px);font-family:'Orbitron',monospace;">
+        <div style="width:min(780px,92vw);background:linear-gradient(155deg,rgba(12,24,44,0.97),rgba(6,10,20,0.98));border:1px solid #ffaa33;border-radius:10px;padding:24px 28px;box-shadow:0 0 45px rgba(255,155,40,0.28);color:#f0f6ff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,170,51,0.3);padding-bottom:12px;margin-bottom:14px;">
+                <div>
+                    <div style="font-size:11px;color:#ffae42;letter-spacing:3px;">MECHANICAL PLANET // HOLLOWED FOUNDRY BAY</div>
+                    <h2 style="margin:4px 0 0;font-size:20px;color:#ffffff;letter-spacing:2px;">HEAVY WEAPONRY &amp; ALLY SHIP OVERHAUL</h2>
+                </div>
+                <span id="ch2-mech-phase-badge" style="font-size:11px;padding:5px 10px;border:1px solid #ffae42;color:#ffae42;border-radius:4px;">PHASE 1 // PRIMARY MOUNT</span>
+            </div>
+            <p id="ch2-mech-desc" style="font-family:sans-serif;font-size:13.5px;line-height:1.55;color:#c9d9eb;margin:0 0 16px;">
+                Automated cranes inside the hollowed iron-nickel sphere are aligning Milano's underside hardpoint for the heavy Quad Plasma Cannon, while thermal diagnostics track the nearby White Dwarf.
+            </p>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:18px;">
+                <div style="background:rgba(28,18,10,0.58);border:1px solid rgba(255,165,40,0.35);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#ffaa33;margin-bottom:6px;">01. BELLY PLASMA GUN</div>
+                    <div style="font-family:sans-serif;font-size:12px;color:#c8b8a4;margin-bottom:12px;">Mounts `plasma_model.glb` beneath Milano forward fuselage.</div>
+                    <button id="ch2-install-plasma" type="button" style="width:100%;padding:8px;background:rgba(255,165,40,0.18);border:1px solid #ffaa33;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">MOUNT PLASMA GUN</button>
+                </div>
+                <div style="background:rgba(10,24,42,0.65);border:1px solid rgba(0,229,255,0.3);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#00e5ff;margin-bottom:6px;">02. OVERDRIVE PODS</div>
+                    <div style="font-family:sans-serif;font-size:12px;color:#9fc2d6;margin-bottom:12px;">Dual aft thruster housings (`upgrade_overdrive_engines`); +22% speed.</div>
+                    <button id="ch2-install-overdrive" type="button" style="width:100%;padding:8px;background:rgba(0,229,255,0.16);border:1px solid #00e5ff;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">MOUNT OVERDRIVE</button>
+                </div>
+                <div id="ch2-khyron-repair-card" style="background:rgba(12,32,24,0.65);border:1px solid rgba(0,255,170,0.3);border-radius:6px;padding:14px;">
+                    <div style="font-size:12px;font-weight:700;color:#00ffaa;margin-bottom:6px;">03. KHYRON STARFIGHTER</div>
+                    <div id="ch2-khyron-repair-desc" style="font-family:sans-serif;font-size:12px;color:#a4d8c2;margin-bottom:12px;">Rebuild Khyron's hyperdrive rings & hull plating.</div>
+                    <button id="ch2-repair-khyron-btn" type="button" style="width:100%;padding:8px;background:rgba(0,255,170,0.16);border:1px solid #00ffaa;color:#ffffff;font-family:'Orbitron',monospace;font-size:11px;cursor:pointer;border-radius:4px;">REPAIR KHYRON</button>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+                <button id="ch2-mech-launch-btn" type="button" disabled style="padding:11px 24px;background:rgba(255,110,30,0.22);border:1px solid #ff7733;color:#ff9955;font-family:'Orbitron',monospace;font-size:12px;font-weight:700;cursor:not-allowed;opacity:0.45;border-radius:4px;">LAUNCH ESCAPE RUN TO JUMP GATES →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 2 CUTSCENE 1: REAL-TIME KHYRON NEAR-MISS & [E]+MOUSE EVASION QTE ═══ -->
+    <div id="ch2-khyron-cutscene-overlay" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:9998;display:none;background:transparent;overflow:hidden;cursor:crosshair;user-select:none;">
+        <div id="ch2-cutscene1-radar" style="position:absolute;top:24px;left:28px;z-index:3;width:255px;padding:12px 14px;background:rgba(20,4,8,0.88);border:1.5px solid #ff4444;border-radius:8px;font-family:'Orbitron',monospace;color:#ffe4e4;box-shadow:0 0 28px rgba(255,40,40,0.55);transition:opacity 0.45s ease;pointer-events:none;">
+            <div style="font-size:10px;color:#ff6666;letter-spacing:2px;margin-bottom:4px;">⚠ RADAR LOCK // BOGEY INBOUND</div>
+            <div id="ch2-radar-msg" style="font-size:11px;color:#ffd080;">BURNING FIGHTER ON COLLISION VECTOR!</div>
+        </div>
+        <div id="ch2-qte-stage" style="position:absolute;inset:0;display:none;pointer-events:none;">
+            <div style="position:absolute;top:26px;left:50%;transform:translateX(-50%);width:480px;max-width:92vw;padding:10px 18px;background:rgba(4,12,24,0.86);border:1px solid #00e5ff;border-radius:8px;text-align:center;font-family:'Orbitron',monospace;box-shadow:0 0 24px rgba(0,229,255,0.28);">
+                <div id="ch2-qte-status" style="font-size:13px;font-weight:900;color:#ffffff;letter-spacing:2px;margin-bottom:6px;">HOLD [ E ] + DRAG CURSOR INTO EVASION CIRCLE</div>
+                <div style="width:100%;height:6px;background:rgba(255,255,255,0.14);border-radius:4px;overflow:hidden;">
+                    <div id="ch2-qte-timer-fill" style="width:100%;height:100%;background:linear-gradient(90deg,#00f0ff,#ff9933,#ff3344);transition:width 0.05s linear;"></div>
+                </div>
+            </div>
+            <div id="ch2-qte-target" style="position:absolute;width:136px;height:136px;transform:translate(-50%,-50%);border-radius:50%;border:3px dashed #00e5ff;background:radial-gradient(circle,rgba(0,229,255,0.18),rgba(0,229,255,0.02));box-shadow:0 0 32px rgba(0,229,255,0.45);display:flex;align-items:center;justify-content:center;">
+                <svg viewBox="0 0 120 120" style="position:absolute;inset:-4px;width:calc(100% + 8px);height:calc(100% + 8px);transform:rotate(-90deg);">
+                    <circle cx="60" cy="60" r="54" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="6"/>
+                    <circle id="ch2-qte-ring-fill" cx="60" cy="60" r="54" fill="none" stroke="#00ffaa" stroke-width="7" stroke-dasharray="339.29" stroke-dashoffset="339.29" stroke-linecap="round"/>
+                </svg>
+                <div style="font-family:'Orbitron',monospace;font-size:11px;font-weight:900;color:#ffffff;letter-spacing:2px;text-shadow:0 0 10px #000;">[ E ] LOCK</div>
+            </div>
+            <div id="ch2-qte-cursor" style="position:absolute;width:30px;height:30px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #ffd700;background:rgba(255,215,0,0.22);box-shadow:0 0 14px rgba(255,215,0,0.8);"></div>
+        </div>
+        <div id="ch2-khyron-banner" style="position:absolute;bottom:34px;left:50%;transform:translateX(-50%);font-family:'Orbitron',monospace;text-align:center;pointer-events:none;z-index:2;letter-spacing:3px;text-shadow:0 0 18px rgba(0,229,255,0.85);">
+            <div id="ch2-khyron-headline" style="font-size:16px;font-weight:900;color:#ffffff;margin-bottom:4px;">⚠ COLLISION VECTOR // INCOMING CRIPPLED FIGHTER</div>
+            <div style="font-size:11px;color:#7ce8ff;letter-spacing:3px;">HOLD [ E ] + MOVE CURSOR TO DODGE &nbsp;|&nbsp; [T] SKIP</div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 2 NON-BLOCKING IN-FLIGHT TOW SUBTITLES ═══ -->
+    <div id="ch2-flight-subtitle" style="position:fixed;bottom:78px;left:50%;transform:translateX(-50%);z-index:4200;display:none;max-width:740px;width:88vw;padding:12px 22px;background:rgba(4,10,20,0.84);border:1px solid rgba(0,229,255,0.38);border-radius:8px;text-align:center;pointer-events:none;box-shadow:0 8px 28px rgba(0,0,0,0.6);">
+        <div id="ch2-sub-speaker" style="font-family:'Orbitron',monospace;font-size:11px;font-weight:800;letter-spacing:2.5px;color:#00e5ff;margin-bottom:4px;">FRIDAY [AI]</div>
+        <div id="ch2-sub-text" style="font-family:'Inter','Segoe UI',sans-serif;font-size:15px;line-height:1.45;color:#f2f7ff;text-shadow:0 1px 4px #000;"></div>
+    </div>
+
+    <!-- ═══ CHAPTER 2 FINALE: WHITE DWARF SUPERNOVA EXPLOSION VIDEO OVERLAY (10s) ═══ -->
+    <div id="ch2-explosion-overlay" style="position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:9999;display:none;background:#000;overflow:hidden;">
+        <video id="ch2-explosion-video" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;" playsinline preload="auto">
+            <source src="assets/video/ch2_supernova_finale.mp4" type="video/mp4">
+        </video>
+        <div style="position:absolute;bottom:42px;left:50%;transform:translateX(-50%);font-family:'Orbitron',monospace;text-align:center;pointer-events:none;z-index:2;letter-spacing:3px;text-shadow:0 0 22px rgba(255,140,40,0.9);">
+            <div style="font-size:18px;font-weight:900;color:#ffffff;margin-bottom:6px;">🔥 BINARY SECTOR SUPERNOVA COLLAPSE</div>
+            <div style="font-size:11px;color:#ffd080;letter-spacing:4px;">TRANSITING GATE BX-9 EVENT HORIZON &nbsp;|&nbsp; PRESS [T] TO SKIP</div>
+        </div>
+        <button id="ch2-explosion-skip-btn" type="button" style="position:absolute;top:24px;right:28px;z-index:3;padding:8px 16px;background:rgba(24,10,6,0.78);border:1px solid #ff9933;color:#ffaa44;font-family:'Orbitron',monospace;font-size:12px;letter-spacing:2px;cursor:pointer;">SKIP [T]</button>
+    </div>
+
     <!-- ═══ GAME ENTRY POINT ═══ -->
-    <script type="module" src="src/main.js?v=20261224-12"></script>
+    <script type="module" src="src/main.js?v=20261225-10"></script>
 </body>
 </html>

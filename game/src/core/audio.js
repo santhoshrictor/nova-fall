@@ -1010,9 +1010,11 @@ export const FridayVoice = {
 
         const role = (speaker.includes('VANCE') || speaker.includes('COMMANDER'))
             ? 'vance'
-            : (speaker.includes('ELIRON') || speaker.includes('ELYRAAN') || speaker.includes('RANGER'))
-                ? 'eliron'
-                : 'friday';
+            : (speaker.includes('KHYRON'))
+                ? 'khyron'
+                : (speaker.includes('ELIRON') || speaker.includes('ELYRAAN') || speaker.includes('RANGER'))
+                    ? 'eliron'
+                    : 'friday';
 
         const clipPath = this.manifest && (this.manifest[`${role}|${clean}`] || this.manifest[clean]);
         if (clipPath) {
@@ -1060,6 +1062,13 @@ export const FridayVoice = {
                 else if (this.voice) utter.voice = this.voice;
                 utter.pitch = 0.80;
                 utter.rate = 0.96;
+                utter.volume = 1.0;
+            } else if (speaker.includes('KHYRON')) {
+                // Seasoned, battle-weary allied wingman cadence
+                if (this.maleVoice) utter.voice = this.maleVoice;
+                else if (this.voice) utter.voice = this.voice;
+                utter.pitch = 0.88;
+                utter.rate = 0.98;
                 utter.volume = 1.0;
             } else if (speaker.includes('ELIRON') || speaker.includes('ELYRAAN') || speaker.includes('RANGER')) {
                 // Determined, crisp young male ranger cadence (uses maleVoice!)

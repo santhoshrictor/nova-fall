@@ -47,6 +47,7 @@ export class InputManager {
 
     _onKeyDown(e) {
         if (e.repeat) return;
+        if (e.altKey && e.code === 'KeyJ') return;
         this.keys[e.code] = true;
         this.keysPressed[e.code] = true;
     }
@@ -279,11 +280,12 @@ export class GameEngine {
             powerPreference: 'high-performance'
         });
         this.renderer.setSize(window.innerWidth, window.innerHeight);
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 0.85;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
         this.renderer.shadowMap.enabled = false;
+        this.renderSuspended = false;
 
         // Default scene and camera (overridden by game scenes)
         this.scene = new THREE.Scene();
@@ -298,7 +300,7 @@ export class GameEngine {
         this.composer.addPass(this.renderPass);
 
         this.bloomPass = new UnrealBloomPass(
-            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            new THREE.Vector2(Math.floor(window.innerWidth * 0.5), Math.floor(window.innerHeight * 0.5)),
             0.55, // strength
             0.35, // radius
             0.85  // threshold
@@ -328,7 +330,7 @@ export class GameEngine {
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(w, h);
         this.composer.setSize(w, h);
-        this.bloomPass.resolution.set(w, h);
+        this.bloomPass.resolution.set(Math.floor(w * 0.5), Math.floor(h * 0.5));
     }
 
     setScene(scene, camera) {
@@ -397,8 +399,10 @@ export class GameEngine {
         this.chromaticPass.uniforms.intensity.value = this.damageIntensity;
         this.chromaticPass.uniforms.time.value = this.elapsed;
 
-        // Render
-        this.composer.render();
+        // Render (suspended cleanly during fullscreen opaque video cutscenes for lag-free playback)
+        if (!this.renderSuspended) {
+            this.composer.render();
+        }
 
         // Post update input
         this.input.postUpdate();

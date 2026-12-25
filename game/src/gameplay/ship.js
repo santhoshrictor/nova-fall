@@ -348,7 +348,65 @@ export class ShipController {
         this.viewState = 'ship'; // 'ship', 'transition_in', 'dashboard', 'transition_out'
         this.rPressed = false;
         this.shipIgnited = true; // In normal gameplay, engines are already on
+        this.attachedUpgrades = new Set();
+        this._pendingUpgrades = [];
+        this._upgradeGroups = {};
         this._setupDashboard(scene);
+    }
+
+    hasUpgrade(partKey) {
+        return this.attachedUpgrades.has(partKey);
+    }
+
+    attachUpgradePart(partKey) {
+        if (!partKey || this.attachedUpgrades.has(partKey)) return Promise.resolve(false);
+        this.attachedUpgrades.add(partKey);
+
+        if (!this.shipModel || !this.modelLoaded) {
+            if (!this._pendingUpgrades.includes(partKey)) this._pendingUpgrades.push(partKey);
+            return Promise.resolve(true);
+        }
+
+        const UPGRADE_MAP = {
+            wingtips:     { path: 'assets/models/ships/upgrade_wingtips.glb', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1.0 },
+            prow:         { path: 'assets/models/ships/upgrade_prow_lances.glb', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1.0 },
+            dorsal:       { path: 'assets/models/ships/upgrade_dorsal_turret.glb', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1.0 },
+            overdrive:    { path: 'assets/models/ships/upgrade_overdrive_engines.glb', pos: [0, 0, 0], rot: [0, 0, 0], scale: 1.0 },
+            plasma_belly: { path: 'assets/models/ships/plasma_model.glb', pos: [0, -0.46, -2.8], rot: [Math.PI, 0, 0], scale: 0.58 }
+        };
+        const spec = UPGRADE_MAP[partKey];
+        if (!spec) return Promise.resolve(false);
+
+        return new Promise((resolve) => {
+            const loader = new GLTFLoader();
+            loader.load(spec.path, (gltf) => {
+                const part = gltf.scene;
+                part.name = `milano-upgrade-${partKey}`;
+                part.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+                part.rotation.set(spec.rot[0], spec.rot[1], spec.rot[2]);
+                part.scale.setScalar(spec.scale);
+                part.traverse((c) => {
+                    if (c.isMesh) {
+                        c.castShadow = true;
+                        c.receiveShadow = true;
+                    }
+                });
+                if (this._upgradeGroups[partKey]) {
+                    this.shipModel.remove(this._upgradeGroups[partKey]);
+                }
+                this._upgradeGroups[partKey] = part;
+                this.shipModel.add(part);
+
+                if (partKey === 'overdrive') {
+                    this.maxSpeed = Math.max(this.maxSpeed || 205, 245);
+                    this.boostSpeed = Math.max(this.boostSpeed || 280, 345);
+                }
+                resolve(true);
+            }, undefined, (err) => {
+                console.warn(`Failed to attach upgrade ${partKey}:`, err);
+                resolve(false);
+            });
+        });
     }
 
     _setupThrusterNozzles() {
@@ -599,6 +657,14 @@ export class ShipController {
 
                 this.modelLoaded = true;
                 this._setupThrusterNozzles();
+                if (this._pendingUpgrades && this._pendingUpgrades.length) {
+                    const pending = [...this._pendingUpgrades];
+                    this._pendingUpgrades = [];
+                    pending.forEach((k) => {
+                        this.attachedUpgrades.delete(k);
+                        this.attachUpgradePart(k);
+                    });
+                }
             },
             undefined,
             (err) => {

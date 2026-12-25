@@ -5,9 +5,9 @@
 
 import * as THREE from 'three';
 import { UI } from '../core/engine.js';
-import { createDamagedSpaceScene } from '../world/space.js?v=20261224-12';
-import { JumpchainGate, JumpSequence, GateActivation } from '../gameplay/jumpchain.js?v=20261224-12';
-import { ShipController } from '../gameplay/ship.js?v=20261224-12';
+import { createDamagedSpaceScene } from '../world/space.js?v=20261225-7';
+import { JumpchainGate, JumpSequence, GateActivation } from '../gameplay/jumpchain.js?v=20261225-7';
+import { ShipController } from '../gameplay/ship.js?v=20261225-1';
 import { FridayVoice } from '../core/audio.js';
 
 // ─────────────────────────────────────────────────────────────────────────────

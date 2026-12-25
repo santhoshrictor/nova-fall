@@ -1517,6 +1517,19 @@ export class AureliaSystem {
             this.scene.remove(body.getMesh());
         }
     }
+
+    removeSystemBodiesKeepSkybox() {
+        for (const body of this.bodies) {
+            this.scene.remove(body.getMesh());
+        }
+        if (this.star) {
+            this.scene.remove(this.star);
+            this.star.visible = false;
+        }
+        if (this.orbitalTracks) this.scene.remove(this.orbitalTracks);
+        if (this.asteroidBelt) this.scene.remove(this.asteroidBelt);
+        if (this.midMeteors) this.scene.remove(this.midMeteors);
+    }
 }
 
 // ── ORBIT LINE VISUALIZER ──────────────────────────────────
@@ -2305,4 +2318,812 @@ export function createMoon(radius = 1500) {
     group.add(softGlow);
 
     return group;
+}
+
+// ═══════════════════════════════════════════════════════════
+// CHAPTER 2 — BINARY STAR SECTOR SYSTEM
+// ═══════════════════════════════════════════════════════════
+
+export class BinarySectorSystem {
+    constructor(scene) {
+        this.scene = scene;
+        this.group = new THREE.Group();
+        this.group.name = 'chapter2-binary-sector';
+        this.mixers = [];
+        this.activeWaves = [];
+        this.whiteDwarfDestabilized = false;
+        this.time = 0;
+
+        // Key coordinates (clean ~4.5km–11km traversal with Nav Glide Rings!)
+        this.binaryCenterPos = new THREE.Vector3(0, 0, 0);
+        this.spaceOutpostPos = new THREE.Vector3(3400, 60, 2800);
+        this.mechanicalPlanetPos = new THREE.Vector3(-5600, 40, -3400);
+        this.whiteDwarfPos = new THREE.Vector3(6800, 140, -6200);
+        this.gateBX9Pos = new THREE.Vector3(-7600, 80, 4200);
+        this.gateKS4Pos = new THREE.Vector3(-7250, 160, 4650);
+
+        this.orbitalTracks = null;
+        this.binaryStarsGroup = new THREE.Group();
+        this.spaceOutpostGroup = new THREE.Group();
+        this.mechanicalPlanetGroup = new THREE.Group();
+        this.whiteDwarfGroup = new THREE.Group();
+        this.khyronGroup = new THREE.Group();
+        this.mechAsteroidsGroup = null;
+        this.sectorPlanets = [];
+        this.starFlares = [];
+        this.towLine = null;
+        this.towActive = false;
+
+        this._build();
+        scene.add(this.group);
+    }
+
+    _createBinaryStarFlare(localRadius, variant = 'yellow') {
+        const isYellow = variant === 'yellow';
+        const cGlow = document.createElement('canvas');
+        cGlow.width = 512;
+        cGlow.height = 512;
+        const ctxG = cGlow.getContext('2d');
+        const grad = ctxG.createRadialGradient(256, 256, 0, 256, 256, 256);
+        if (isYellow) {
+            grad.addColorStop(0.0, 'rgba(255, 240, 175, 0.25)');
+            grad.addColorStop(0.22, 'rgba(255, 200, 60, 0.78)');
+            grad.addColorStop(0.34, 'rgba(255, 130, 20, 0.58)');
+            grad.addColorStop(0.58, 'rgba(220, 65, 5, 0.20)');
+            grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+        } else {
+            grad.addColorStop(0.0, 'rgba(255, 255, 255, 0.35)');
+            grad.addColorStop(0.22, 'rgba(240, 248, 255, 0.88)');
+            grad.addColorStop(0.36, 'rgba(195, 228, 255, 0.52)');
+            grad.addColorStop(0.60, 'rgba(140, 195, 255, 0.16)');
+            grad.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+        }
+        ctxG.fillStyle = grad;
+        ctxG.fillRect(0, 0, 512, 512);
+
+        const makeRays = (numRays) => {
+            const c = document.createElement('canvas');
+            c.width = 512;
+            c.height = 512;
+            const ctx = c.getContext('2d');
+            const cx = 256, cy = 256;
+            for (let i = 0; i < numRays; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const isMajor = Math.random() > 0.78;
+                const rayLength = isMajor ? (185 + Math.random() * 68) : (105 + Math.random() * 65);
+                const rayWidth = isMajor ? (8 + Math.random() * 10) : (3 + Math.random() * 5);
+
+                ctx.beginPath();
+                ctx.moveTo(cx, cy);
+                ctx.lineTo(cx + Math.cos(angle - 0.04) * rayWidth, cy + Math.sin(angle - 0.04) * rayWidth);
+                ctx.lineTo(cx + Math.cos(angle) * rayLength, cy + Math.sin(angle) * rayLength);
+                ctx.lineTo(cx + Math.cos(angle + 0.04) * rayWidth, cy + Math.sin(angle + 0.04) * rayWidth);
+                ctx.closePath();
+
+                const rayGrad = ctx.createLinearGradient(cx, cy, cx + Math.cos(angle) * rayLength, cy + Math.sin(angle) * rayLength);
+                const rayPeak = Math.min(0.65, 58 / rayLength);
+                rayGrad.addColorStop(0, 'rgba(255,255,255,0)');
+                rayGrad.addColorStop(Math.max(0, rayPeak - 0.05), 'rgba(255,255,255,0)');
+                rayGrad.addColorStop(
+                    rayPeak,
+                    isYellow
+                        ? (isMajor ? 'rgba(255, 225, 95, 0.85)' : 'rgba(255, 145, 20, 0.55)')
+                        : (isMajor ? 'rgba(255, 255, 255, 0.90)' : 'rgba(205, 232, 255, 0.55)')
+                );
+                rayGrad.addColorStop(
+                    Math.min(1, rayPeak + 0.22),
+                    isYellow ? 'rgba(255, 85, 0, 0.16)' : 'rgba(170, 215, 255, 0.14)'
+                );
+                rayGrad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = rayGrad;
+                ctx.fill();
+            }
+            return new THREE.CanvasTexture(c);
+        };
+
+        const g = new THREE.Group();
+        const scale = localRadius * 13.5;
+
+        const glowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: new THREE.CanvasTexture(cGlow),
+            color: 0xffffff,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0.96,
+            fog: false
+        }));
+        glowSprite.scale.set(scale, scale, 1);
+        g.add(glowSprite);
+
+        const flareMat1 = new THREE.SpriteMaterial({
+            map: makeRays(42),
+            color: 0xffffff,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 1.0,
+            fog: false
+        });
+        const flareSprite1 = new THREE.Sprite(flareMat1);
+        flareSprite1.scale.set(scale * 1.15, scale * 1.15, 1);
+        g.add(flareSprite1);
+
+        const flareMat2 = new THREE.SpriteMaterial({
+            map: makeRays(38),
+            color: 0xffffff,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            opacity: 0.92,
+            fog: false
+        });
+        const flareSprite2 = new THREE.Sprite(flareMat2);
+        flareSprite2.scale.set(scale * 1.22, scale * 1.22, 1);
+        g.add(flareSprite2);
+
+        this.starFlares.push({ glowSprite, flareMat1, flareMat2, phaseOffset: isYellow ? 0 : 1.7 });
+        return g;
+    }
+
+    _build() {
+        const loader = new GLTFLoader();
+
+        // 0. Subtle, thin dimmed Chapter 2 Orbital Reference Rings (non-additive, low opacity)
+        this.orbitalTracks = new THREE.Group();
+        this.orbitalTracks.name = 'ch2-dim-orbital-tracks';
+        [3200, 4400, 4800, 5600, 6550, 8100, 9200].forEach((r) => {
+            const line = createOrbitLine(r, 0x3b6380, 160);
+            if (line.material) {
+                line.material.opacity = 0.065;
+                line.material.blending = THREE.NormalBlending;
+                line.material.depthWrite = false;
+            }
+            this.orbitalTracks.add(line);
+        });
+        this.group.add(this.orbitalTracks);
+
+        // Scattered Binary Sector Asteroid Cluster (kept compact for smooth FPS)
+        this.sectorBelts = createAsteroidBelt(4800, 8600, 36);
+        this.group.add(this.sectorBelts);
+
+        // 1. CENTER BINARY STAR SYSTEM WITH ATMOSPHERIC MASS FLOW + DUAL YELLOW & WHITE FLARES
+        this.binaryStarsGroup.position.copy(this.binaryCenterPos);
+        this.binaryStarsGroup.name = 'binary-stars-center';
+        this.group.add(this.binaryStarsGroup);
+
+        loader.load('assets/models/celestial/binary_star_system_with_atmospheric_mass_flow.glb', (gltf) => {
+            const model = gltf.scene;
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 1450.0 / maxDim;
+            model.scale.setScalar(scale);
+            const center = box.getCenter(new THREE.Vector3());
+            model.position.sub(center.multiplyScalar(scale));
+
+            model.traverse((c) => {
+                if (!c.isMesh) return;
+                const nm = (c.name || '').toLowerCase();
+                if (c.material) {
+                    if (nm.includes('ellipsetrajector')) {
+                        c.material.transparent = true;
+                        c.material.opacity = 0.16;
+                    } else {
+                        c.material.emissiveIntensity = Math.min(2.4, Math.max(1.1, c.material.emissiveIntensity || 1.2));
+                    }
+                }
+                if (nm.includes('star01')) {
+                    if (c.material) {
+                        c.material.emissive.setHex(0xffb833);
+                        c.material.emissiveIntensity = 1.65;
+                    }
+                    const yellowFlare = this._createBinaryStarFlare(10.0, 'yellow');
+                    const yLight = new THREE.PointLight(0xffb444, 2.8, 35000, 0.35);
+                    c.add(yellowFlare);
+                    c.add(yLight);
+                } else if (nm.includes('star02')) {
+                    if (c.material) {
+                        c.material.color.setHex(0xffffff);
+                        c.material.emissive.setHex(0xf2f7ff);
+                        c.material.emissiveIntensity = 1.95;
+                    }
+                    const whiteFlare = this._createBinaryStarFlare(4.6, 'white');
+                    const wLight = new THREE.PointLight(0xffffff, 2.8, 35000, 0.35);
+                    c.add(whiteFlare);
+                    c.add(wLight);
+                }
+            });
+            this.binaryStarsGroup.add(model);
+
+            if (gltf.animations && gltf.animations.length > 0) {
+                const mixer = new THREE.AnimationMixer(model);
+                const clip = THREE.AnimationClip.findByName(gltf.animations, 'Orbiting') || gltf.animations[0];
+                const act = mixer.clipAction(clip);
+                act.timeScale = 0.65;
+                act.play();
+                this.mixers.push(mixer);
+            }
+        }, undefined, (err) => console.warn('Binary star model load warn:', err));
+
+        // 2. SPACE OUTPOST (Upgrades: Wingtips, Prow Lances, Dorsal Turret — no blue torus ring)
+        this.spaceOutpostGroup.position.copy(this.spaceOutpostPos);
+        this.spaceOutpostGroup.name = 'ch2-space-outpost';
+        this.spaceOutpost = {
+            name: 'SECTOR BINARY OUTPOST',
+            getPosition: () => this.spaceOutpostGroup.position.clone(),
+            interactable: true
+        };
+        this.group.add(this.spaceOutpostGroup);
+
+        const opLight = new THREE.PointLight(0x66e0ff, 2.2, 420);
+        opLight.position.set(0, 60, 0);
+        this.spaceOutpostGroup.add(opLight);
+
+        loader.load('assets/models/stations/space_outpost.glb', (gltf) => {
+            const m = gltf.scene;
+            const box = new THREE.Box3().setFromObject(m);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 280.0 / maxDim;
+            m.scale.setScalar(scale);
+            const ctr = box.getCenter(new THREE.Vector3());
+            m.position.sub(ctr.multiplyScalar(scale));
+            this.spaceOutpostGroup.add(m);
+        }, undefined, (err) => console.warn('Space outpost load warn:', err));
+
+        // 3. MECHANICAL PLANET (with hovering orbiting asteroids & Khyron dual-repair cavern bay)
+        this.mechanicalPlanetGroup.position.copy(this.mechanicalPlanetPos);
+        this.mechanicalPlanetGroup.name = 'ch2-mechanical-planet';
+        this.mechanicalPlanet = {
+            name: 'MECHANICAL PLANET',
+            getPosition: () => this.mechanicalPlanetGroup.position.clone(),
+            getDockPosition: () => this.mechanicalPlanetGroup.position.clone().add(new THREE.Vector3(360, 20, 140)),
+            interactable: true
+        };
+        this.group.add(this.mechanicalPlanetGroup);
+
+        const mpLight = new THREE.PointLight(0x88ccff, 2.6, 1400);
+        mpLight.position.set(420, 180, 320);
+        this.mechanicalPlanetGroup.add(mpLight);
+
+        loader.load('assets/models/celestial/mechanical_planet.glb', (gltf) => {
+            const m = gltf.scene;
+            const box = new THREE.Box3().setFromObject(m);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 680.0 / maxDim;
+            m.scale.setScalar(scale);
+            const ctr = box.getCenter(new THREE.Vector3());
+            m.position.sub(ctr.multiplyScalar(scale));
+            // Rotate cavern mouth cleanly toward the incoming center starfield
+            m.rotation.y = -Math.PI * 0.25;
+            this.mechAsteroidsGroup = m.getObjectByName('Mech_OrbitingAsteroids') || null;
+            this.mechanicalPlanetGroup.add(m);
+        }, undefined, (err) => console.warn('Mechanical planet load warn:', err));
+
+        // 4. WHITE DWARF (Farther offset star that triggers 10-min collapse + 2-min Orange Plasma Waves!)
+        this.whiteDwarfGroup.position.copy(this.whiteDwarfPos);
+        this.whiteDwarfGroup.name = 'ch2-white-dwarf';
+        this.group.add(this.whiteDwarfGroup);
+
+        const wdLight = new THREE.PointLight(0x55e8ff, 3.5, 4500, 0.5);
+        this.whiteDwarfGroup.add(wdLight);
+
+        // Soft additive cyan glow halo behind White Dwarf
+        if (typeof document !== 'undefined') {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 256;
+            const ctx = c.getContext('2d');
+            const g = ctx.createRadialGradient(128, 128, 16, 128, 128, 128);
+            g.addColorStop(0, 'rgba(210, 252, 255, 0.95)');
+            g.addColorStop(0.35, 'rgba(0, 210, 255, 0.45)');
+            g.addColorStop(0.75, 'rgba(30, 100, 255, 0.14)');
+            g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, 256, 256);
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: new THREE.CanvasTexture(c),
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true
+            }));
+            sp.scale.set(1100, 1100, 1);
+            this.whiteDwarfGroup.add(sp);
+        }
+
+        loader.load('assets/models/celestial/white_dwarf.glb', (gltf) => {
+            const m = gltf.scene;
+            const box = new THREE.Box3().setFromObject(m);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 520.0 / maxDim;
+            m.scale.setScalar(scale);
+            const ctr = box.getCenter(new THREE.Vector3());
+            m.position.sub(ctr.multiplyScalar(scale));
+            this.whiteDwarfMesh = m;
+            this.whiteDwarfGroup.add(m);
+        }, undefined, (err) => console.warn('White dwarf load warn:', err));
+
+        // 5. KHYRON'S SHIP (starts battle-damaged jedi_star_fighter_damaged.glb + smoking trail)
+        this.khyronGroup.name = 'ch2-khyron-fighter';
+        this.khyronGroup.visible = false;
+        this.khyron = {
+            name: 'KHYRON STARFIGHTER',
+            getPosition: () => this.khyronGroup.position.clone(),
+            repaired: false,
+            interactable: true
+        };
+        this.group.add(this.khyronGroup);
+
+        const khLight = new THREE.PointLight(0xff6622, 2.0, 95);
+        this.khyronLight = khLight;
+        this.khyronGroup.add(khLight);
+
+        this._loader = loader;
+        loader.load('assets/models/ships/jedi_star_fighter_damaged.glb', (gltf) => {
+            const m = gltf.scene;
+            const box = new THREE.Box3().setFromObject(m);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z) || 1;
+            const scale = 12.5 / maxDim;
+            m.scale.setScalar(scale);
+            const ctr = box.getCenter(new THREE.Vector3());
+            m.position.sub(ctr.multiplyScalar(scale));
+            this.khyronMesh = m;
+            this.khyronGroup.add(m);
+        }, undefined, (err) => console.warn('Khyron damaged ship load warn:', err));
+
+        // Live rising smoke & ember sparks from damaged starboard wing
+        const smokeCount = 60;
+        const smokePos = new Float32Array(smokeCount * 3);
+        const smokeVel = [];
+        for (let i = 0; i < smokeCount; i++) {
+            smokePos[i * 3] = 2.8 + (Math.random() - 0.5) * 2.0;
+            smokePos[i * 3 + 1] = (Math.random() - 0.5) * 1.4;
+            smokePos[i * 3 + 2] = (Math.random() - 0.5) * 3.5;
+            smokeVel.push({
+                x: (Math.random() - 0.3) * 1.6,
+                y: 1.5 + Math.random() * 2.6,
+                z: -(3.5 + Math.random() * 4.5),
+                life: Math.random()
+            });
+        }
+        const smokeGeo = new THREE.BufferGeometry();
+        smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+        let smokeTex = null;
+        if (typeof document !== 'undefined') {
+            const sc = document.createElement('canvas');
+            sc.width = 64; sc.height = 64;
+            const sctx = sc.getContext('2d');
+            const sg = sctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+            sg.addColorStop(0, 'rgba(255, 130, 45, 0.9)');
+            sg.addColorStop(0.35, 'rgba(70, 65, 68, 0.65)');
+            sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            sctx.fillStyle = sg;
+            sctx.fillRect(0, 0, 64, 64);
+            smokeTex = new THREE.CanvasTexture(sc);
+        }
+        this.khyronSmoke = new THREE.Points(smokeGeo, new THREE.PointsMaterial({
+            map: smokeTex,
+            color: 0xffffff,
+            size: 3.6,
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+            sizeAttenuation: true
+        }));
+        this.khyronSmoke.userData.vel = smokeVel;
+        this.khyronGroup.add(this.khyronSmoke);
+
+        // Physical 3D Armored Tow Rope & Magnetic Couplers (Option A: Milano aft -> Khyron bow)
+        this.towRopeGroup = new THREE.Group();
+        this.towRopeGroup.name = 'ch2-physical-tow-rope';
+        this.towRopeGroup.visible = false;
+        this.towSegments = [];
+        this.towCouplerShip = null;
+        this.towCouplerKhyron = null;
+
+        const cableMat = new THREE.MeshStandardMaterial({
+            color: 0x2b333d,
+            metalness: 0.85,
+            roughness: 0.35
+        });
+        const cableCollarMat = new THREE.MeshStandardMaterial({
+            color: 0x00e5ff,
+            emissive: 0x00aaff,
+            emissiveIntensity: 1.4,
+            metalness: 0.4,
+            roughness: 0.25
+        });
+        const segGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.0, 10);
+        segGeo.rotateX(Math.PI / 2); // align cylinder along local +Z for lookAt()
+        const ringGeo = new THREE.TorusGeometry(0.42, 0.08, 8, 16);
+
+        for (let i = 0; i < 14; i++) {
+            const seg = new THREE.Group();
+            const linkMesh = new THREE.Mesh(segGeo, cableMat);
+            seg.add(linkMesh);
+            if (i % 2 === 1) {
+                const collar = new THREE.Mesh(ringGeo, cableCollarMat);
+                seg.add(collar);
+            }
+            this.towRopeGroup.add(seg);
+            this.towSegments.push(seg);
+        }
+
+        // Load Blender 3D Armored Tow Couplers for both anchor ends
+        loader.load('assets/models/ships/tow_coupler.glb', (gltf) => {
+            const mkClamp = (flip) => {
+                const root = gltf.scene.clone(true);
+                root.scale.setScalar(2.4);
+                if (flip) root.rotation.y = Math.PI;
+                return root;
+            };
+            this.towCouplerShip = mkClamp(false);
+            this.towCouplerKhyron = mkClamp(true);
+            this.towRopeGroup.add(this.towCouplerShip);
+            this.towRopeGroup.add(this.towCouplerKhyron);
+        }, undefined, () => { /* cylinder cable segments stay visible as fallback */ });
+
+        this.towLine = this.towRopeGroup;
+        this.group.add(this.towRopeGroup);
+
+        // 6. THREE NEW BINARY SECTOR PLANETS (spread across non-overlapping quadrants)
+        const avoidPoints = [
+            this.binaryCenterPos,
+            this.spaceOutpostPos,
+            this.mechanicalPlanetPos,
+            this.whiteDwarfPos,
+            this.gateBX9Pos,
+            this.gateKS4Pos
+        ];
+
+        const pickSafePosition = (orbitR, baseAngle, yVal) => {
+            for (let attempt = 0; attempt < 24; attempt++) {
+                const jitter = (Math.random() - 0.5) * 0.55; // +/- ~16 deg
+                const theta = baseAngle + jitter;
+                const pos = new THREE.Vector3(
+                    Math.cos(theta) * orbitR,
+                    yVal + (Math.random() - 0.5) * 140,
+                    Math.sin(theta) * orbitR
+                );
+                const clear = avoidPoints.every(p => p.distanceTo(pos) >= 2400);
+                if (clear) {
+                    avoidPoints.push(pos);
+                    return pos;
+                }
+            }
+            const fallback = new THREE.Vector3(Math.cos(baseAngle) * orbitR, yVal, Math.sin(baseAngle) * orbitR);
+            avoidPoints.push(fallback);
+            return fallback;
+        };
+
+        const planetSpecs = [
+            {
+                id: 'theia_prime',
+                name: 'THEIA PRIME',
+                modelPath: 'assets/models/celestial/theia_prime_a_-_molten_lava_planet.glb',
+                orbitRadius: 4800,
+                baseAngle: 1.98,
+                y: -150,
+                targetSize: 470,
+                collisionRadius: 210,
+                spinSpeed: 0.035,
+                lightColor: 0xff6a22,
+                color: '#ff6a22',
+                classification: 'MOLTEN TECTONIC EXOPLANET',
+                mass: '1.18 Earth Masses',
+                gravity: '10.6 m/s² (1.08 g)',
+                temp: '1,120 K (847°C)',
+                atmosphere: 'Silicate Vapor & Volcanic Sulfur Dioxide',
+                lore: 'Tidal flexing from the twin Binary Stars fractures Theia Prime into glowing magma rivers and drifting volcanic moons.'
+            },
+            {
+                id: 'venus_sector',
+                name: 'AURELIAN VENUS',
+                modelPath: 'assets/models/celestial/venus.glb',
+                orbitRadius: 5600,
+                baseAngle: -0.32,
+                y: 190,
+                targetSize: 390,
+                collisionRadius: 195,
+                spinSpeed: -0.025,
+                lightColor: 0xffd27a,
+                color: '#ffcf66',
+                classification: 'SUPER-GREENHOUSE TERRESTRIAL',
+                mass: '0.82 Earth Masses',
+                gravity: '8.87 m/s² (0.90 g)',
+                temp: '737 K (464°C)',
+                atmosphere: '96.5% CO₂ · Sulfuric Acid Cloud Decks',
+                lore: 'Spins retrograde under a choking super-greenhouse blanket trapping extreme infrared radiation.'
+            },
+            {
+                id: 'saturn_major',
+                name: 'KRONOS SATURN',
+                modelPath: 'assets/models/celestial/saturn__20_major_moons_8k.glb',
+                orbitRadius: 8100,
+                baseAngle: -2.02,
+                y: 230,
+                targetSize: 1080,
+                collisionRadius: 230,
+                spinSpeed: 0.022,
+                lightColor: 0xffe4b5,
+                color: '#ffd998',
+                classification: 'RINGED GAS GIANT (20 MOONS)',
+                mass: '95.2 Earth Masses',
+                gravity: '10.44 m/s² (1.06 g)',
+                temp: '134 K (-139°C)',
+                atmosphere: '96.3% H₂, 3.25% He — Resonant Ring Shepherd System',
+                lore: 'Massive ringed gas giant anchoring twenty major shepherd and icy satellites at the edge of the Binary Sector.'
+            }
+        ];
+
+        planetSpecs.forEach((spec) => {
+            const pPos = pickSafePosition(spec.orbitRadius, spec.baseAngle, spec.y);
+            const pGroup = new THREE.Group();
+            pGroup.name = `ch2-planet-${spec.id}`;
+            pGroup.position.copy(pPos);
+            this.group.add(pGroup);
+
+            const pLight = new THREE.PointLight(spec.lightColor, 2.0, 2600, 0.45);
+            pLight.position.set(0, spec.targetSize * 0.45, spec.targetSize * 0.45);
+            pGroup.add(pLight);
+
+            const pRecord = {
+                ...spec,
+                pos: pPos,
+                group: pGroup,
+                getPosition: () => pGroup.position.clone()
+            };
+            this.sectorPlanets.push(pRecord);
+
+            loader.load(spec.modelPath, (gltf) => {
+                const m = gltf.scene;
+                m.updateMatrixWorld(true);
+                const saturnCore = m.getObjectByName('Saturn_0') || m.getObjectByName('Object_7');
+                if (spec.id === 'saturn_major' && saturnCore) {
+                    const cBox = new THREE.Box3().setFromObject(saturnCore);
+                    const cSize = cBox.getSize(new THREE.Vector3());
+                    const coreMax = Math.max(cSize.x, cSize.y, cSize.z) || 1;
+                    const scale = 340.0 / coreMax;
+                    m.scale.setScalar(scale);
+                    m.updateMatrixWorld(true);
+                    const cBox2 = new THREE.Box3().setFromObject(saturnCore);
+                    m.position.sub(cBox2.getCenter(new THREE.Vector3()));
+                } else {
+                    const box = new THREE.Box3().setFromObject(m);
+                    const size = box.getSize(new THREE.Vector3());
+                    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+                    const scale = spec.targetSize / maxDim;
+                    m.scale.setScalar(scale);
+                    m.updateMatrixWorld(true);
+                    const box2 = new THREE.Box3().setFromObject(m);
+                    const ctr = box2.getCenter(new THREE.Vector3());
+                    m.position.sub(ctr);
+                }
+                m.traverse((child) => {
+                    if (child.isMesh) {
+                        child.castShadow = false;
+                        child.receiveShadow = false;
+                        if (child.material && child.material.map) {
+                            child.material.map.anisotropy = 1;
+                        }
+                    }
+                });
+                pGroup.add(m);
+            }, undefined, (err) => console.warn(`Chapter 2 planet (${spec.name}) load warn:`, err));
+        });
+    }
+
+    repairKhyronShip() {
+        this.khyron.repaired = true;
+        if (this.khyronSmoke) this.khyronSmoke.visible = false;
+        if (this.khyronLight) this.khyronLight.color.setHex(0x00ffaa);
+        if (this._loader && this.khyronGroup) {
+            this._loader.load('assets/models/ships/jedi_star_fighter.glb', (gltf) => {
+                if (this.khyronMesh && this.khyronMesh.parent) {
+                    this.khyronMesh.parent.remove(this.khyronMesh);
+                }
+                const m = gltf.scene;
+                const box = new THREE.Box3().setFromObject(m);
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z) || 1;
+                const scale = 12.5 / maxDim;
+                m.scale.setScalar(scale);
+                const ctr = box.getCenter(new THREE.Vector3());
+                m.position.sub(ctr.multiplyScalar(scale));
+                this.khyronMesh = m;
+                this.khyronGroup.add(m);
+            }, undefined, (err) => console.warn('Khyron repaired ship load warn:', err));
+        }
+    }
+
+    triggerOrangePlasmaWave(onHitPlayer = null) {
+        // Volumetric fiery-orange GLSL plasma blast shell (no wireframe pipes or rigid rings)
+        const sphereGeo = new THREE.SphereGeometry(1, 56, 40);
+        const sphereMat = new THREE.ShaderMaterial({
+            uniforms: {
+                uTime: { value: 0 },
+                uOpacity: { value: 0.72 }
+            },
+            vertexShader: `
+                varying vec3 vNormal;
+                varying vec3 vPos;
+                varying vec3 vViewDir;
+                void main() {
+                    vPos = position;
+                    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                    vNormal = normalize(normalMatrix * normal);
+                    vViewDir = normalize(-mv.xyz);
+                    gl_Position = projectionMatrix * mv;
+                }
+            `,
+            fragmentShader: `
+                uniform float uTime;
+                uniform float uOpacity;
+                varying vec3 vNormal;
+                varying vec3 vPos;
+                varying vec3 vViewDir;
+                void main() {
+                    float ndotv = abs(dot(normalize(vNormal), normalize(vViewDir)));
+                    float rim = pow(1.0 - ndotv, 1.65);
+                    float swirl = 0.5 + 0.5 * sin(vPos.x * 11.0 + uTime * 4.0)
+                                      * cos(vPos.y * 9.0 - uTime * 3.0)
+                                      * sin(vPos.z * 11.0 + uTime * 5.0);
+                    vec3 deepOrange = vec3(1.0, 0.30, 0.04);
+                    vec3 brightAmber = vec3(1.0, 0.76, 0.22);
+                    vec3 col = mix(deepOrange, brightAmber, clamp(swirl * 0.65 + rim * 0.55, 0.0, 1.0));
+                    float alpha = uOpacity * clamp(rim * 0.92 + swirl * 0.18 + 0.06, 0.0, 1.0);
+                    gl_FragColor = vec4(col, alpha);
+                }
+            `,
+            transparent: true,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        const sphere = new THREE.Mesh(sphereGeo, sphereMat);
+        sphere.position.copy(this.whiteDwarfPos);
+        this.group.add(sphere);
+
+        const wave = {
+            sphere,
+            ring: null,
+            radius: 260,
+            maxRadius: 21000,
+            speed: 2600,
+            hitTriggered: false,
+            onHitPlayer
+        };
+        this.activeWaves.push(wave);
+        return wave;
+    }
+
+    update(dt, shipPos = null) {
+        this.time += dt;
+        for (const mx of this.mixers) mx.update(dt);
+
+        if (this.sectorBelts) this.sectorBelts.rotation.y += dt * 0.0028;
+        for (const f of this.starFlares) {
+            if (f.flareMat1) f.flareMat1.rotation += dt * 0.05;
+            if (f.flareMat2) f.flareMat2.rotation -= dt * 0.03;
+            if (f.glowSprite && f.glowSprite.material) {
+                f.glowSprite.material.opacity = 0.84 + 0.14 * Math.sin(this.time * 2.2 + f.phaseOffset);
+            }
+        }
+        for (const p of this.sectorPlanets) {
+            if (p.group) p.group.rotation.y += dt * (p.spinSpeed || 0.02);
+        }
+        if (this.mechAsteroidsGroup) {
+            this.mechAsteroidsGroup.rotation.y += dt * 0.22;
+            this.mechAsteroidsGroup.rotation.z += dt * 0.08;
+        }
+        if (this.whiteDwarfMesh) {
+            // Smooth accelerated spin when destabilized (zero choppy jitter!)
+            this.whiteDwarfMesh.rotation.y += dt * (this.whiteDwarfDestabilized ? 0.52 : 0.14);
+        }
+
+        // Animate Khyron's damaged wing smoke & sparks while unrepaired
+        if (this.khyronGroup && this.khyronGroup.visible && this.khyronSmoke && this.khyronSmoke.visible) {
+            const attr = this.khyronSmoke.geometry.attributes.position;
+            const vels = this.khyronSmoke.userData.vel;
+            for (let i = 0; i < vels.length; i++) {
+                const v = vels[i];
+                v.life += dt * 0.9;
+                if (v.life >= 1) {
+                    v.life = 0;
+                    attr.setXYZ(i, 2.8 + (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.0, (Math.random() - 0.5) * 2.5);
+                } else {
+                    attr.setXYZ(
+                        i,
+                        attr.getX(i) + v.x * dt,
+                        attr.getY(i) + v.y * dt,
+                        attr.getZ(i) + v.z * dt
+                    );
+                }
+            }
+            attr.needsUpdate = true;
+        }
+
+        // Update Doomsday Orange Plasma Waves & detect wave-front passing Milano!
+        for (let i = this.activeWaves.length - 1; i >= 0; i--) {
+            const w = this.activeWaves[i];
+            const prevR = w.radius;
+            w.radius += w.speed * dt;
+            w.sphere.scale.setScalar(w.radius);
+
+            const lifeFrac = Math.min(1, w.radius / w.maxRadius);
+            if (w.sphere.material.uniforms) {
+                w.sphere.material.uniforms.uTime.value = this.time;
+                w.sphere.material.uniforms.uOpacity.value = Math.max(0, 0.78 * (1 - lifeFrac * 0.92));
+            } else {
+                w.sphere.material.opacity = Math.max(0, 0.45 * (1 - lifeFrac));
+            }
+
+            if (shipPos && !w.hitTriggered) {
+                const distToShip = shipPos.distanceTo(this.whiteDwarfPos);
+                if (distToShip >= prevR - 250 && distToShip <= w.radius + 250) {
+                    w.hitTriggered = true;
+                    if (w.onHitPlayer) w.onHitPlayer(w);
+                }
+            }
+
+            if (w.radius >= w.maxRadius) {
+                this.group.remove(w.sphere);
+                if (w.ring) this.group.remove(w.ring);
+                this.activeWaves.splice(i, 1);
+            }
+        }
+    }
+
+    updateTowBeam(shipHitchPos, khyronClampPos) {
+        if (!this.towRopeGroup) return;
+        this.towRopeGroup.visible = !!this.towActive;
+        if (!this.towActive) return;
+
+        // Smooth physical 3D catenary sag between Milano aft clamp & Khyron nose clamp
+        const mid = new THREE.Vector3().addVectors(shipHitchPos, khyronClampPos).multiplyScalar(0.5);
+        const span = shipHitchPos.distanceTo(khyronClampPos);
+        mid.y -= Math.min(7.5, span * 0.055);
+        mid.x += Math.sin(this.time * 1.8) * 0.85;
+
+        const n = this.towSegments.length;
+        const pA = new THREE.Vector3();
+        const pB = new THREE.Vector3();
+        const evalQuad = (t, target) => {
+            const omt = 1 - t;
+            target.set(
+                omt * omt * shipHitchPos.x + 2 * omt * t * mid.x + t * t * khyronClampPos.x,
+                omt * omt * shipHitchPos.y + 2 * omt * t * mid.y + t * t * khyronClampPos.y,
+                omt * omt * shipHitchPos.z + 2 * omt * t * mid.z + t * t * khyronClampPos.z
+            );
+        };
+
+        for (let i = 0; i < n; i++) {
+            const t0 = i / n;
+            const t1 = (i + 1) / n;
+            evalQuad(t0, pA);
+            evalQuad(t1, pB);
+            const seg = this.towSegments[i];
+            const segLen = Math.max(0.5, pA.distanceTo(pB));
+            seg.position.copy(pA).lerp(pB, 0.5);
+            seg.lookAt(pB);
+            seg.children[0].scale.z = segLen * 1.05;
+        }
+
+        if (this.towCouplerShip) {
+            this.towCouplerShip.position.copy(shipHitchPos);
+            this.towCouplerShip.lookAt(mid);
+        }
+        if (this.towCouplerKhyron) {
+            this.towCouplerKhyron.position.copy(khyronClampPos);
+            this.towCouplerKhyron.lookAt(mid);
+        }
+    }
+
+    removeFromScene() {
+        this.scene.remove(this.group);
+    }
 }
