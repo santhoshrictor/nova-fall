@@ -11,6 +11,7 @@ dist/
 build/
 out/
 *.zip
+.netlify/
 
 # Oversized raw asset (>100MB GitHub limit; compress before Chapter 3 use)
 game/assets/models/ships/helveta_space_battle_ship.glb

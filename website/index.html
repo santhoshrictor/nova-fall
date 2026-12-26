@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NOVA//FALL — THE JUMPCHAIN | Official PC Download</title>
+    <meta name="description" content="Download NOVA//FALL — THE JUMPCHAIN for Windows PC. A 3D Sci-Fi Space Exploration & Astrophysics Action Adventure built for YSKLUB Astro Games.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Orbitron:wght@600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #030712;
+            --bg2: #071024;
+            --card: rgba(10, 20, 42, 0.78);
+            --cyan: #00e5ff;
+            --gold: #ffd257;
+            --red: #ff5c44;
+            --text: #eef6ff;
+            --muted: #98b4d4;
+            --border: rgba(0, 229, 255, 0.24);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: radial-gradient(circle at 20% 0%, #0b1b3d 0%, var(--bg) 55%, #02040a 100%);
+            color: var(--text);
+            font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+        .orbitron { font-family: 'Orbitron', 'Segoe UI', sans-serif; }
+        header {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            backdrop-filter: blur(12px);
+            background: rgba(3, 7, 18, 0.84);
+            border-bottom: 1px solid var(--border);
+        }
+        .nav {
+            max-width: 1180px;
+            margin: 0 auto;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .brand {
+            font-family: 'Orbitron', sans-serif;
+            font-weight: 900;
+            font-size: 20px;
+            letter-spacing: 3px;
+            color: #fff;
+            text-decoration: none;
+        }
+        .brand span { color: var(--cyan); }
+        .nav-links { display: flex; gap: 22px; align-items: center; }
+        .nav-links a {
+            color: var(--muted);
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            transition: color 0.2s;
+        }
+        .nav-links a:hover { color: var(--cyan); }
+        .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+        .hero {
+            padding: 64px 0 48px;
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 44px;
+            align-items: center;
+        }
+        @media (max-width: 900px) {
+            .hero { grid-template-columns: 1fr; padding-top: 36px; }
+            .nav-links { display: none; }
+        }
+        .badge {
+            display: inline-block;
+            padding: 6px 14px;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 210, 87, 0.45);
+            background: rgba(255, 210, 87, 0.1);
+            color: var(--gold);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            margin-bottom: 18px;
+        }
+        h1 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: clamp(34px, 5vw, 56px);
+            font-weight: 900;
+            line-height: 1.08;
+            letter-spacing: 2px;
+            margin-bottom: 12px;
+        }
+        h1 .slash { color: var(--cyan); }
+        .sub {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 16px;
+            letter-spacing: 5px;
+            color: var(--gold);
+            margin-bottom: 20px;
+        }
+        .lead {
+            color: #cbe0f8;
+            font-size: 16px;
+            margin-bottom: 28px;
+            max-width: 560px;
+        }
+        .cta-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-bottom: 16px; }
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 15px 28px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #00e5ff, #0088ff);
+            color: #020814;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 14px;
+            font-weight: 900;
+            letter-spacing: 1.6px;
+            text-decoration: none;
+            box-shadow: 0 0 28px rgba(0, 229, 255, 0.35);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 0 38px rgba(0, 229, 255, 0.55); }
+        .btn-secondary {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 14px 22px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: rgba(8, 18, 38, 0.8);
+            color: var(--text);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 1.5px;
+            text-decoration: none;
+            transition: border-color 0.2s, color 0.2s;
+        }
+        .btn-secondary:hover { border-color: var(--cyan); color: var(--cyan); }
+        .meta-row { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 18px; }
+        .cover-card {
+            position: relative;
+            border-radius: 14px;
+            overflow: hidden;
+            border: 1.5px solid rgba(255, 210, 87, 0.38);
+            box-shadow: 0 22px 60px rgba(0, 0, 0, 0.7), 0 0 42px rgba(0, 229, 255, 0.18);
+        }
+        .cover-card img { display: block; width: 100%; height: auto; }
+        section { padding: 54px 0; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+        .sec-title {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 24px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            margin-bottom: 10px;
+            color: #fff;
+        }
+        .sec-sub { color: var(--muted); margin-bottom: 28px; font-size: 15px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 22px; }
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 22px;
+        }
+        .card h3 {
+            font-family: 'Orbitron', sans-serif;
+            font-size: 15px;
+            letter-spacing: 1.4px;
+            color: var(--cyan);
+            margin-bottom: 10px;
+        }
+        .card.gold h3 { color: var(--gold); }
+        .card.red h3 { color: #ff7e5f; }
+        .card p, .card li { font-size: 14px; color: #c7ddf6; }
+        .shot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+        .shot {
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            background: #040914;
+        }
+        .shot img { width: 100%; height: 175px; object-fit: cover; display: block; }
+        .shot span {
+            display: block;
+            padding: 10px 12px;
+            font-family: 'Orbitron', sans-serif;
+            font-size: 11px;
+            letter-spacing: 1.2px;
+            color: #cde6ff;
+        }
+        .kbd {
+            display: inline-block;
+            padding: 2px 7px;
+            border-radius: 4px;
+            border: 1px solid rgba(0, 229, 255, 0.45);
+            background: rgba(0, 229, 255, 0.12);
+            color: var(--cyan);
+            font-family: 'Orbitron', sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .controls-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+        .controls-list li {
+            background: rgba(6, 14, 30, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.09);
+            border-radius: 8px;
+            padding: 10px 14px;
+            font-size: 13.5px;
+        }
+        footer {
+            padding: 36px 0 48px;
+            border-top: 1px solid rgba(255, 255, 255, 0.08);
+            text-align: center;
+            color: var(--muted);
+            font-size: 13px;
+        }
+        footer strong { color: #eef6ff; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="nav">
+            <a class="brand" href="#">NOVA<span>//</span>FALL</a>
+            <nav class="nav-links">
+                <a href="#chapters">Chapters</a>
+                <a href="#gallery">Screenshots</a>
+                <a href="#install">How to Play</a>
+                <a href="#controls">Controls</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="wrap">
+        <section class="hero" style="border-top:none;">
+            <div>
+                <div class="badge">YSKLUB ASTRO GAMES // PC EDITION v1.0</div>
+                <h1>NOVA<span class="slash">//</span>FALL</h1>
+                <div class="sub">THE JUMPCHAIN</div>
+                <p class="lead">
+                    Pilot the customizable starfighter <strong>Milano</strong> alongside <strong>FRIDAY AI</strong> and allied ranger <strong>Khyron</strong>
+                    across four astrophysics-driven chapters—from solar spectroscopy and Dyson energy arrays to Binary Star Type-Ia supernovae,
+                    Helveta Dreadnought fleet combat, and a Black Hole Oberth slingshot home.
+                </p>
+                <div class="cta-row">
+                    <a class="btn-primary" href="https://github.com/santhoshrictor/nova-fall/releases/latest/download/NovaFall-PC.zip" download>
+                        ⬇ DOWNLOAD FOR WINDOWS (.ZIP)
+                    </a>
+                    <a class="btn-secondary" href="https://github.com/santhoshrictor/nova-fall/releases" target="_blank" rel="noopener">
+                        RELEASES PAGE
+                    </a>
+                </div>
+                <div class="meta-row">
+                    <span>📦 <strong>470 MB</strong> Offline ZIP (`NovaFall.exe`)</span>
+                    <span>🖥️ Windows 10 / 11 (64-bit)</span>
+                    <span>💾 Auto-Save + Resume Offline</span>
+                    <span>🔊 Music &amp; SFX Toggles</span>
+                </div>
+            </div>
+            <div class="cover-card">
+                <img src="assets/cover.png" alt="NOVA//FALL — THE JUMPCHAIN Official Cover Artwork">
+            </div>
+        </section>
+
+        <section id="chapters">
+            <h2 class="sec-title">FOUR-CHAPTER MISSION ARC</h2>
+            <p class="sec-sub">An interactive 1-hour story campaign blending orbital physics, stellar evolution, and tactical starfighter combat.</p>
+            <div class="grid-3">
+                <div class="card">
+                    <h3>CH.0–1 // FIRST LIGHT</h3>
+                    <p>Survive a misfired Jumpchain into the abandoned Aurelia System. Dock at Skyport, integrate FRIDAY AI, repair your hull, align Dyson Solar Power Plants to restart Gate RX-7, and scan the Helix Nebula to chart Jump Gate AX-7.</p>
+                </div>
+                <div class="card gold">
+                    <h3>CH.2 // A NEW ALLY</h3>
+                    <p>Upgrade Milano into a heavy warship at the Sector Outpost &amp; Mechanical Planet foundry, rescue stranded wingman Khyron with a 3D tow cable, dodge 2-minute White Dwarf plasma shockwaves, and escape before Type-Ia supernova collapse.</p>
+                </div>
+                <div class="card red">
+                    <h3>CH.3 // FINAL CONCLUSION</h3>
+                    <p>Enter the Milky Way Galactic Core. Power Relay Gates C-1..C-3, battle 10 Rogue Interceptors, 6 Heavy Cruisers, and the Helveta Mothership's 6 Reactor Weak Points, then execute a Black Hole Oberth slingshot back to Solara.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="gallery">
+            <h2 class="sec-title">IN-GAME SCREENSHOTS</h2>
+            <p class="sec-sub">Real-time 3D WebGL &amp; custom shader graphics running at full hardware GPU performance.</p>
+            <div class="shot-grid">
+                <div class="shot">
+                    <img src="assets/ch1_iris.png" alt="Chapter 1 Aurelia System and Iris Nebula">
+                    <span>CH.1 // AURELIA STAR &amp; IRIS NEBULA</span>
+                </div>
+                <div class="shot">
+                    <img src="assets/ch2_binary.png" alt="Chapter 2 Binary Star Sector Mass Flow">
+                    <span>CH.2 // BINARY STAR SECTOR</span>
+                </div>
+                <div class="shot">
+                    <img src="assets/ch3_mothership.png" alt="Chapter 3 Helveta Mothership Battle">
+                    <span>CH.3 // HELVETA DREADNOUGHT &amp; WEAK POINTS</span>
+                </div>
+                <div class="shot">
+                    <img src="assets/ch3_blackhole.png" alt="Chapter 3 Galactic Core Black Hole Slingshot">
+                    <span>CH.3 // BLACK HOLE SLINGSHOT ORBIT</span>
+                </div>
+            </div>
+        </section>
+
+        <section id="install">
+            <h2 class="sec-title">HOW TO DOWNLOAD &amp; PLAY OFFLINE</h2>
+            <p class="sec-sub">No installation wizard, no internet connection required after extracting.</p>
+            <div class="grid-3">
+                <div class="card">
+                    <h3>1. DOWNLOAD &amp; EXTRACT</h3>
+                    <p>Download <strong>NovaFall-PC.zip</strong> (~470 MB), right-click the archive in Windows Explorer, and select <strong>Extract All...</strong> into any folder on your laptop or PC.</p>
+                </div>
+                <div class="card gold">
+                    <h3>2. RUN NOVAFALL.EXE</h3>
+                    <p>Open the extracted folder and double-click <strong>NovaFall.exe</strong>. If Windows SmartScreen asks for confirmation on first launch, click <em>More info → Run anyway</em>.</p>
+                </div>
+                <div class="card">
+                    <h3>3. LOCAL SAVES &amp; SETTINGS</h3>
+                    <p>Progress saves automatically into the local <strong>saves/</strong> folder. Close anytime and click <strong>CONTINUE</strong> next launch, and toggle <strong>Music / SFX / Voices</strong> inside <strong>SETTINGS</strong>.</p>
+                </div>
+            </div>
+        </section>
+
+        <section id="controls">
+            <h2 class="sec-title">FLIGHT &amp; COMBAT CONTROLS</h2>
+            <p class="sec-sub">Master all systems from the cockpit or 3rd-person camera.</p>
+            <ul class="controls-list">
+                <li><span class="kbd">W A S D</span> &nbsp;Main Thrusters &amp; Strafe</li>
+                <li><span class="kbd">MOUSE</span> &nbsp;Pitch &amp; Yaw Flight Steering</li>
+                <li><span class="kbd">SHIFT</span> &nbsp;Afterburner Plasma Boost</li>
+                <li><span class="kbd">SPACE</span> &nbsp;Inertial Brake</li>
+                <li><span class="kbd">E</span> &nbsp;Dock / Activate Gate / Interact</li>
+                <li><span class="kbd">R</span> &nbsp;Toggle Cockpit / 3rd-Person View</li>
+                <li><span class="kbd">M</span> &nbsp;Star Map &amp; Waypoint Targeting</li>
+                <li><span class="kbd">1 - 4</span> &nbsp;Power Routing (Engine / Cool / Scan / Shield)</li>
+                <li><span class="kbd">L-CLICK</span> &nbsp;Rapid Blue Plasma Bolts (Ch.3)</li>
+                <li><span class="kbd">R-CLICK / B</span> &nbsp;30s Belly Plasma Cannon (Ch.3)</li>
+                <li><span class="kbd">Y</span> &nbsp;Tactical Dodge Drift Roll (Ch.3)</li>
+                <li><span class="kbd">ESC</span> &nbsp;Pause / Save / Sound Settings</li>
+            </ul>
+        </section>
+    </main>
+
+    <footer>
+        <div class="wrap">
+            <p><strong>NOVA//FALL — THE JUMPCHAIN</strong> · Created for <strong>YSKLUB Astro Games (India)</strong></p>
+            <p style="margin-top:6px;">Developers: II Year Cyber Security · SSM College of Engineering &amp; Technology</p>
+        </div>
+    </footer>
+</body>
+</html>
