@@ -5,12 +5,12 @@
 
 import * as THREE from 'three';
 import { GameEngine, GameState, UI, MathUtils as MU } from './core/engine.js';
-import { ShipController } from './gameplay/ship.js?v=20261225-1';
-import { AureliaSystem, BinarySectorSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261225-7';
+import { ShipController } from './gameplay/ship.js?v=20261226-4';
+import { AureliaSystem, BinarySectorSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261226-5';
 import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js?v=20261225-7';
 import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite, SolarPowerPlant } from './world/world.js?v=20261225-7';
 import { ScanningSystem, CosmicAtlas, TelescopeSystem } from './gameplay/science.js';
-import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261225-7';
+import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261226-4';
 import { AudioManager, MusicSystem, FridayVoice } from './core/audio.js';
 import { SaveSystem, ConsequenceTracker } from './core/systems.js';
 import { Chapter0Scene } from './story/chapter0.js?v=20261225-7';
@@ -18,6 +18,8 @@ import { CombatSystem } from './gameplay/combat.js';
 import { ShipRepair2DMiniGame } from './gameplay/shipRepair2D.js';
 import { SolarPlantMiniGame } from './gameplay/solarPlantMiniGames.js?v=20261224-12';
 import { Chapter2MiniGame } from './gameplay/chapter2MiniGames.js?v=20261225-8';
+import { Chapter3SectorSystem } from './world/chapter3Sector.js?v=20261226-5';
+import { Chapter3GateMiniGame, Chapter3CombatSystem } from './gameplay/chapter3Combat.js?v=20261226-5';
 
 // ── NAVIGATION SYSTEM ───────────────────────────────────────
 
@@ -170,8 +172,40 @@ class NavigationSystem {
 
         // Chapter 3 missions
         if (state.chapter === 3) {
-            const vesperPos = this.engine && this.engine.gameInstance && this.engine.gameInstance.aureliaSystem && this.engine.gameInstance.aureliaSystem.vesper ? this.engine.gameInstance.aureliaSystem.vesper.getPosition() : new THREE.Vector3(1600, 0, -1200);
-            this.autoTarget = { name: 'PLANETARY NODE (VESPER)', pos: vesperPos, type: 'Planet' };
+            const g = this.engine && this.engine.gameInstance;
+            const c3 = g ? g.ch3Sector : null;
+            const c3s = g ? g.ch3State : null;
+            const mGatePos = c3 ? c3.mainGatePos : new THREE.Vector3(0, 140, -6800);
+            if (mission === '3.1' && c3) {
+                const nextIdx = (c3s && c3s.relayDone) ? c3s.relayDone.findIndex(v => !v) : 0;
+                const idx = nextIdx >= 0 ? nextIdx : 0;
+                this.autoTarget = { name: `RELAY GATE C-${idx + 1}`, pos: c3.relayPositions[idx], type: 'Jump Relay' };
+                return;
+            }
+            if (mission === '3.2') {
+                const combat = g ? g.ch3Combat : null;
+                if (combat && combat.enemies && combat.enemies.length > 0) {
+                    this.autoTarget = { name: `ROGUE WAVE ${combat.wave || 1}`, pos: combat.enemies[0].mesh.position.clone(), type: 'Hostile' };
+                    return;
+                }
+                if (combat && combat.mothership) {
+                    this.autoTarget = { name: 'HELVETA MOTHERSHIP', pos: combat.mothership.position.clone(), type: 'Mothership' };
+                    return;
+                }
+            }
+            if (mission === '3.3') {
+                this.autoTarget = { name: 'SOLARA HOME GATE MX-0', pos: mGatePos, type: 'Main Jump Gate' };
+                return;
+            }
+            if (mission === '3.5') {
+                if (c3s && (c3s.slingshotPhase === 'boost' || c3s.slingshotPhase === 'launch')) {
+                    this.autoTarget = { name: 'SOLARA HOME GATE MX-0', pos: mGatePos, type: 'Main Jump Gate' };
+                } else {
+                    this.autoTarget = { name: 'GALACTIC CORE BLACK HOLE', pos: c3 ? c3.blackHolePos : new THREE.Vector3(0, 0, 0), type: 'Black Hole' };
+                }
+                return;
+            }
+            this.autoTarget = { name: 'SOLARA HOME GATE MX-0', pos: mGatePos, type: 'Main Jump Gate' };
             return;
         }
 
@@ -204,6 +238,7 @@ class NovaFallGame {
         this.audioManager = new AudioManager();
         this.musicSystem = new MusicSystem(this.audioManager);
         this.ch2MiniGame = new Chapter2MiniGame(this.audioManager);
+        this.ch3MiniGame = new Chapter3GateMiniGame(this.audioManager);
         this.saveSystem = new SaveSystem(this.engine);
         this.consequenceTracker = new ConsequenceTracker(this.engine);
         this.dialogueSystem = new DialogueSystem(this.engine);
@@ -268,6 +303,11 @@ class NovaFallGame {
         this.gateKS4 = null;
         this.ch2State = {};
 
+        // Chapter 3 Galactic Core & Final Conclusion state
+        this.ch3Sector = null;
+        this.ch3Combat = null;
+        this.ch3State = {};
+
         this._init();
     }
 
@@ -305,15 +345,17 @@ class NovaFallGame {
             this._updateLoading(100, 'Systems online');
             await this._sleep(250);
 
-            // Hide loading, show title
+            // Hide loading, show title unless shortcut jumped early
             const loadingEl = document.getElementById('loading-screen');
             if (loadingEl) loadingEl.classList.add('hidden');
             const titleEl = document.getElementById('title-screen');
-            if (titleEl) titleEl.classList.remove('hidden');
-
-            // Start engine (renders title background)
-            this._setupTitleScene();
-            this.engine.start();
+            if (this.engine.state.chapter === 0 && !this._jumpingShortcutActive && !this._startingChapter3) {
+                if (titleEl) titleEl.classList.remove('hidden');
+                this._setupTitleScene();
+                this.engine.start();
+            } else if (!this.engine.running) {
+                this.engine.start();
+            }
         } catch (err) {
             console.error('Initialization error:', err);
             const errDiv = document.createElement('div');
@@ -417,7 +459,16 @@ class NovaFallGame {
         window.addEventListener('keydown', (e) => {
             if (e.altKey && (e.code === 'KeyJ' || e.key === 'j' || e.key === 'J')) {
                 e.preventDefault();
-                this._jumpToChapter1FinaleGate();
+                if (this.engine && this.engine.state && this.engine.state.chapter >= 2) {
+                    this._jumpToChapter2FinaleGate();
+                } else {
+                    this._jumpToChapter1FinaleGate();
+                }
+                return;
+            }
+            if (e.altKey && (e.code === 'KeyK' || e.key === 'k' || e.key === 'K')) {
+                e.preventDefault();
+                this._jumpToChapter3();
                 return;
             }
             if (e.code === 'KeyX' || e.key === 'x' || e.key === 'X') {
@@ -454,6 +505,16 @@ class NovaFallGame {
                 UI.showChapterTitle('CHAPTER 2', 'A NEW ALLY // BINARY STAR SECTOR');
                 this._startChapter2();
             }, 4600);
+        });
+        this.engine.on('chapter2-complete', () => {
+            if (this.engine.state.chapter === 2 && !this.ch3Sector) {
+                setTimeout(() => {
+                    if (this.engine.state.chapter === 2 && !this.ch3Sector) {
+                        UI.showChapterTitle('CHAPTER 3', 'THE FINAL CONCLUSION // GALACTIC CORE');
+                        this._startChapter3();
+                    }
+                }, 3600);
+            }
         });
         this.engine.on('scan-complete', (data) => {
             this.storyManager.completeObjective('scan_planet');
@@ -1163,7 +1224,9 @@ class NovaFallGame {
             }
 
             // --- Collisions (Solid Planets, Stations, Solar Plants, Gates, Satellite, Asteroids/Debris) ---
-            this.ship.checkCollision(new THREE.Vector3(0, 0, 0), 840); // Enlarged 2x Aurelia Star core
+            if (this.engine.state.chapter === 1) {
+                this.ship.checkCollision(new THREE.Vector3(0, 0, 0), 840); // Enlarged 2x Aurelia Star core
+            }
             if (this.aureliaSystem) {
                 const bodies = this.aureliaSystem.getAllBodies();
                 bodies.forEach(body => {
@@ -1214,10 +1277,10 @@ class NovaFallGame {
             // --- Space Environment Hazards ---
             const shipPos = this.ship.getPosition();
 
-            // 1. Solar Proximity Hazard (tight inside r < 1,180 so inner planetary/solar collector chords never clip hazard zone)
+            // 1. Solar Proximity Hazard (strictly Chapter 1 Aurelia Star; tight inside r < 1,180)
             const distToSun = shipPos.length();
             const dmgOverlay = document.getElementById('damage-overlay');
-            if (distToSun < 1180) {
+            if (this.engine.state.chapter === 1 && distToSun < 1180) {
                 this._solarInDanger = true;
                 UI.showWarning('⚠ STELLAR PROXIMITY WARNING — RADIATION INCREASING');
                 this.engine.state.ship.heat = MU.clamp(this.engine.state.ship.heat + dt * 6, 0, 100);
@@ -1404,7 +1467,38 @@ class NovaFallGame {
             let defaultDest = 'AURELIA SKYPORT';
 
             const curMission = this.engine.state.mission || '1.1';
-            if (this.engine.state.chapter === 2) {
+            if (this.engine.state.chapter === 3) {
+                if (curMission === '3.1') {
+                    const done = this.ch3State && this.ch3State.relayDone ? this.ch3State.relayDone.filter(Boolean).length : 0;
+                    missionTitle = 'MISSION 3.1';
+                    objText = `Energize all 3 Relay Jump Gates (${done}/3) [E] to unlock Main Gate MX-0`;
+                    defaultDest = `RELAY GATE C-${Math.min(3, done + 1)}`;
+                } else if (curMission === '3.2') {
+                    const wv = this.ch3Combat ? this.ch3Combat.wave : 1;
+                    missionTitle = `COMBAT WAVE ${wv}/3`;
+                    objText = wv === 3
+                        ? 'Destroy Escort & 6 Weak Points (3 Port / 3 Starboard)! [L-Click] / [RMB/B] / [Y] Dodge'
+                        : 'Eliminate Rogue wave! [L-Click] Plasma | [RMB/B] 30s Belly | [Y] Dodge';
+                    defaultDest = wv === 3 ? 'HELVETA MOTHERSHIP' : `ROGUE WAVE ${wv}`;
+                } else if (curMission === '3.3') {
+                    missionTitle = 'MISSION 3.3';
+                    objText = 'Fly to SOLARA HOME GATE MX-0 & press [E] to activate Jumpchain!';
+                    defaultDest = 'SOLARA HOME GATE MX-0';
+                } else if (curMission === '3.5') {
+                    missionTitle = 'SLINGSHOT ESCAPE';
+                    const laps = this.ch3State ? (this.ch3State.slingshotLaps || 0) : 0;
+                    objText = (this.ch3State && (this.ch3State.slingshotPhase === 'boost' || this.ch3State.slingshotPhase === 'launch'))
+                        ? 'OBERTH IGNITION! Press [SHIFT] & race straight into MX-0 before 01:00!'
+                        : `Route Engine [1] & orbit Black Hole (${laps}/1 lap — DO NOT boost yet!)`;
+                    defaultDest = (this.ch3State && (this.ch3State.slingshotPhase === 'boost' || this.ch3State.slingshotPhase === 'launch'))
+                        ? 'SOLARA HOME GATE MX-0'
+                        : 'BLACK HOLE SLINGSHOT';
+                } else {
+                    missionTitle = 'CHAPTER 3';
+                    objText = 'Navigate the Galactic Core';
+                    defaultDest = 'SOLARA HOME GATE MX-0';
+                }
+            } else if (this.engine.state.chapter === 2) {
                 if (curMission === '2.1') {
                     missionTitle = 'MISSION 2.1';
                     objText = 'Dock at Sector Space Outpost [E] & install exterior combat hardpoints';
@@ -1543,6 +1637,8 @@ class NovaFallGame {
             this._updateChapter1(dt);
         } else if (this.engine.state.chapter === 2) {
             this._updateChapter2(dt);
+        } else if (this.engine.state.chapter === 3) {
+            this._updateChapter3(dt);
         }
 
         // Update interactions
@@ -1786,6 +1882,19 @@ class NovaFallGame {
         this.engine.state.mapUnlocked = true;
         this._warpSequenceActive = false;
 
+        // Clean up any active Chapter 3 state & HUDs if jumping back into Chapter 2
+        if (this.ch3MiniGame && typeof this.ch3MiniGame.close === 'function') this.ch3MiniGame.close();
+        if (this.ch3Combat) { this.ch3Combat.dispose(); this.ch3Combat = null; }
+        if (this.ch3Sector) { this.ch3Sector.removeFromScene(); this.ch3Sector = null; }
+        this.ch3State = {};
+        ['ch3-gate-mg-modal', 'ch3-combat-hud', 'ch3-slingshot-hud', 'ch3-victory-overlay'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = 'none';
+        });
+        if (!scene.getObjectByName('starfield')) {
+            scene.add(createStarfield(3800));
+        }
+
         // 1. Clean up Aurelia System planets, stations, gates & Chapter 1 POIs while keeping skybox & ship
         if (this.aureliaSystem && typeof this.aureliaSystem.removeSystemBodiesKeepSkybox === 'function') {
             this.aureliaSystem.removeSystemBodiesKeepSkybox();
@@ -1983,11 +2092,13 @@ class NovaFallGame {
         UI.notify('CHAPTER 2 // A NEW ALLY', 'Entered Binary Star Sector. Dock at Sector Space Outpost to upgrade Milano!', 'discovery', 5500);
         UI.setText('controls-hint', 'MISSION 2.1: FLY TO SECTOR SPACE OUTPOST | [E] DOCK & UPGRADE | [M] STAR MAP');
 
-        setTimeout(() => {
-            if (this.engine.state.chapter === 2 && this.dialogueSystem && !this.dialogueSystem.isActive() && Characters.khyron) {
-                this.dialogueSystem.startConversation(Characters.khyron.getBinaryArrival());
-            }
-        }, 1200);
+        if (!this._skipCh2ArrivalDialogue) {
+            setTimeout(() => {
+                if (!this._skipCh2ArrivalDialogue && this.engine.state.chapter === 2 && this.engine.state.mission === '2.1' && this.dialogueSystem && !this.dialogueSystem.isActive() && Characters.khyron) {
+                    this.dialogueSystem.startConversation(Characters.khyron.getBinaryArrival());
+                }
+            }, 1200);
+        }
     }
 
     _renderStarMapInfo() {
@@ -2014,7 +2125,16 @@ class NovaFallGame {
 
         const shipPos = this.ship ? this.ship.getPosition() : new THREE.Vector3(0, 0, 0);
 
-        const locations = (this.engine.state.chapter === 2 && this.binarySector) ? [
+        const locations = (this.engine.state.chapter === 3 && this.ch3Sector) ? [
+            { id: 'black_hole', name: 'GALACTIC CORE BLACK HOLE', pos: this.ch3Sector.blackHolePos.clone(), type: 'Supermassive Singularity', color: '#ffaa44', radius: 11, status: 'Gravitational Slingshot Core' },
+            ...this.ch3Sector.relayGates.map((g, idx) => ({
+                id: `relay_c${idx+1}`, name: `RELAY GATE C-${idx+1}`, pos: g.getPosition(), type: 'Relay Gate', color: g.state === 'active' ? '#00ffaa' : '#00e5ff', radius: 6, status: this.ch3Sector.relayDestroyed ? 'DESTROYED' : (g.state === 'active' ? 'ONLINE' : 'OFFLINE')
+            })),
+            ...this.ch3Sector.sectorPlanets.map(p => ({
+                id: p.id, name: p.name, pos: p.getPosition(), type: 'Galactic Core Planet', color: p.color, radius: 6, status: 'Core Orbit'
+            })),
+            { id: 'main_gate', name: 'SOLARA HOME GATE MX-0', pos: this.ch3Sector.mainGatePos.clone(), type: 'Main Home Jump Gate', color: '#ffd700', radius: 8.5, status: this.ch3Sector.mainGate?.state === 'active' ? 'ACTIVE PORTAL' : 'LOCKED' }
+        ] : (this.engine.state.chapter === 2 && this.binarySector) ? [
             { id: 'binary_stars',  name: 'BINARY STARS',        pos: new THREE.Vector3(0, 0, 0), type: 'Binary Star Core', color: '#88d8ff', radius: 10, status: 'Orbiting Mass-Transfer Pair' },
             { id: 'space_outpost', name: 'SECTOR SPACE OUTPOST', pos: this.binarySector.spaceOutpostPos.clone(), type: 'Ranger Outpost', color: '#00e5ff', radius: 6.5, status: 'Hull Retrofit Dock' },
             { id: 'mech_planet',   name: 'MECHANICAL PLANET',    pos: this.binarySector.mechanicalPlanetPos.clone(), type: 'Hollowed Foundry', color: '#ffaa33', radius: 8.5, status: 'Heavy Weapons & Drydock' },
@@ -2043,7 +2163,7 @@ class NovaFallGame {
             { id: 'gate',        name: 'GATE AX-7', pos: this.disabledGate ? this.disabledGate.getPosition() : new THREE.Vector3(8400, 60, -3200), type: 'Jump Chain Gate', color: '#ffd700', radius: 7.5, status: this.engine.state.gateRepaired ? 'ONLINE — EXIT PORTAL' : 'Perimeter Orbit' }
         ];
 
-        if (this.engine.state.chapter !== 2) {
+        if (this.engine.state.chapter !== 2 && this.engine.state.chapter !== 3) {
             if (this.strangeSignal) locations.push({ id: 'signal', name: 'UNKNOWN SIGNAL', pos: this.strangeSignal.getPosition(), type: 'Signal', color: '#ffd700', radius: 5, status: 'Active Emission' });
             if (this.firstAnomaly) locations.push({ id: 'anomaly', name: 'AURELLIA ANOMALY', pos: this.firstAnomaly.getPosition(), type: 'Anomaly', color: '#ff44aa', radius: 5, status: 'Quantum Distortion' });
         }
@@ -2076,9 +2196,11 @@ class NovaFallGame {
             }
 
             const sunPt = worldToCanvas(new THREE.Vector3(0, 0, 0));
-            const orbitRadii = (this.engine.state.chapter === 2)
-                ? [3200, 4400, 4800, 5600, 6550, 8100, 9200]
-                : [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400];
+            const orbitRadii = (this.engine.state.chapter === 3)
+                ? [1200, 3200, 4800, 6800, 8400]
+                : (this.engine.state.chapter === 2)
+                    ? [3200, 4400, 4800, 5600, 6550, 8100, 9200]
+                    : [4200, 5400, 6600, 7800, 9000, 10200, 11400, 12400];
             orbitRadii.forEach(r => {
                 ctx.strokeStyle = this.engine.state.chapter === 2 ? 'rgba(90, 155, 200, 0.11)' : 'rgba(0, 212, 255, 0.16)';
                 ctx.lineWidth = 1;
@@ -3910,7 +4032,18 @@ class NovaFallGame {
             };
 
             // Draw Sun & Planets (or Chapter 2 Binary Sector bodies)
-            if (this.engine.state.chapter === 2 && this.binarySector) {
+            if (this.engine.state.chapter === 3 && this.ch3Sector) {
+                drawBlip(this.ch3Sector.blackHolePos, '#ffaa44', 5.5, 'BLACK HOLE', targetName.includes('BLACK'));
+                this.ch3Sector.relayGates.forEach((g, idx) => {
+                    if (g.group.visible) drawBlip(g.getPosition(), g.state === 'active' ? '#00ffaa' : '#00e5ff', 4, `C-${idx+1}`, targetName.includes(`C-${idx+1}`));
+                });
+                this.ch3Sector.sectorPlanets.forEach(p => drawBlip(p.getPosition(), p.color, 3, p.name.split(' ')[0], false));
+                if (this.ch3Combat) {
+                    this.ch3Combat.enemies.forEach((en, idx) => drawBlip(en.mesh.position, '#ff3344', 3.2, idx === 0 ? 'HOSTILE' : '', false));
+                    if (this.ch3Combat.mothership) drawBlip(this.ch3Combat.mothership.position, '#ff2222', 5.5, 'MOTHERSHIP', targetName.includes('MOTHERSHIP'));
+                }
+                drawBlip(this.ch3Sector.mainGatePos, '#ffd700', 5, 'MX-0 GATE', targetName.includes('MX-0'));
+            } else if (this.engine.state.chapter === 2 && this.binarySector) {
                 drawBlip(new THREE.Vector3(0, 0, 0), '#88d8ff', 4.5, 'BINARY STARS', false);
                 drawBlip(this.binarySector.spaceOutpostPos, '#00e5ff', 4, 'OUTPOST', targetName.includes('OUTPOST'));
                 drawBlip(this.binarySector.mechanicalPlanetPos, '#ffaa33', 4.5, 'MECH BAY', targetName.includes('MECHANICAL'));
@@ -3983,7 +4116,16 @@ class NovaFallGame {
         // 3. Screen-Space 3D Waypoint Brackets
         const waypointsContainer = document.getElementById('hud-waypoints');
         if (waypointsContainer && camera) {
-            const waypoints = (this.engine.state.chapter === 2 && this.binarySector) ? [
+            const waypoints = (this.engine.state.chapter === 3 && this.ch3Sector) ? [
+                { pos: this.ch3Sector.blackHolePos, name: 'BLACK HOLE CORE', isTarget: targetName.includes('BLACK'), color: 'gold' },
+                ...this.ch3Sector.relayGates.filter(g => g.group.visible).map((g, idx) => ({
+                    pos: g.getPosition(), name: `RELAY GATE C-${idx+1}`, isTarget: targetName.includes(`C-${idx+1}`), color: g.state === 'active' ? 'green' : 'cyan'
+                })),
+                ...(this.ch3Combat && this.ch3Combat.mothership ? [{
+                    pos: this.ch3Combat.mothership.position, name: 'HELVETA MOTHERSHIP', isTarget: targetName.includes('MOTHERSHIP'), color: 'gold'
+                }] : []),
+                { pos: this.ch3Sector.mainGatePos, name: 'SOLARA HOME GATE MX-0', isTarget: targetName.includes('MX-0'), color: 'gold' }
+            ].filter(w => w.pos !== null) : (this.engine.state.chapter === 2 && this.binarySector) ? [
                 {
                     pos: this.binarySector.spaceOutpostPos,
                     name: 'SECTOR SPACE OUTPOST',
@@ -4101,6 +4243,25 @@ class NovaFallGame {
     }
 
     _getAllCelestialTargets() {
+        if (this.engine.state.chapter === 3 && this.ch3Sector) {
+            this._bhCaptured = false;
+            this._bhWarnSpoken = false;
+            if (this.ch3State && this.ch3State.gateCountdownActive && this.ch3State.gateTimer <= 0) {
+                this.ch3State.gateTimer = 60;
+            }
+            const safePos = this.ch3Sector.blackHolePos.clone().add(new THREE.Vector3(0, 120, 1450));
+            if (this.ship) {
+                this.ship.position.copy(safePos);
+                this.ship.velocity.set(0, 0, 0);
+                this.ship._inputLocked = false;
+                if (this.ship.mesh) this.ship.mesh.visible = true;
+                if (this.ship.thrusterGroup) this.ship.thrusterGroup.visible = true;
+                this.ship._updateMesh();
+            }
+            UI.notify('CHECKPOINT RESTORED', 'Milano restored near Galactic Core Black Hole.', 'discovery', 4000);
+            return;
+        }
+
         if (this.engine.state.chapter === 2 && this.binarySector) {
             return [
                 {
@@ -4683,6 +4844,25 @@ class NovaFallGame {
         this.engine.state.ship.fuel = 100;
         this._shipExploded = false;
 
+        if (this.engine.state.chapter === 3 && this.ch3Sector) {
+            this._bhCaptured = false;
+            this._bhWarnSpoken = false;
+            if (this.ch3State && this.ch3State.gateCountdownActive && this.ch3State.gateTimer <= 0) {
+                this.ch3State.gateTimer = 60;
+            }
+            const safePos = this.ch3Sector.blackHolePos.clone().add(new THREE.Vector3(0, 120, 1450));
+            if (this.ship) {
+                this.ship.position.copy(safePos);
+                this.ship.velocity.set(0, 0, 0);
+                this.ship._inputLocked = false;
+                if (this.ship.mesh) this.ship.mesh.visible = true;
+                if (this.ship.thrusterGroup) this.ship.thrusterGroup.visible = true;
+                this.ship._updateMesh();
+            }
+            UI.notify('CHECKPOINT RESTORED', 'Milano restored near Galactic Core Black Hole.', 'discovery', 4000);
+            return;
+        }
+
         if (this.engine.state.chapter === 2 && this.binarySector) {
             if (this.ch2State.collapseActive && this.ch2State.collapseTimer <= 0) {
                 this.ch2State.collapseTimer = 360;
@@ -4814,6 +4994,103 @@ class NovaFallGame {
     }
 
     // ═══════════════════════════════════════════════════════════
+    // ALT + J (IN CH2/CH3) -> END OF CHAPTER 2 (JUMP GATE BX-9)
+    // ═══════════════════════════════════════════════════════════
+    async _jumpToChapter2FinaleGate() {
+        if (this._jumpingShortcutActive) return;
+        this._jumpingShortcutActive = true;
+
+        try {
+            FridayVoice.stop();
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+            if (typeof this._stopCh2TowFlightSubtitles === 'function') this._stopCh2TowFlightSubtitles();
+            const titleScreen = document.getElementById('title-screen');
+            if (titleScreen) titleScreen.classList.add('hidden');
+
+            ['star-map-overlay', 'video-overlay', 'solar-cutscene-overlay', 'ch2-khyron-cutscene-overlay', 'ch2-explosion-overlay',
+             'ch2-outpost-upgrade-modal', 'ch2-mech-bay-modal', 'docking-overlay', 'ch2-flight-subtitle',
+             'ch3-gate-mg-modal', 'ch3-combat-hud', 'ch3-slingshot-hud', 'ch3-victory-overlay'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.style.display = 'none';
+                    el.classList.remove('visible');
+                }
+            });
+            if (this.engine) this.engine.renderSuspended = false;
+            document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch (_) {} });
+
+            this._skipCh2ArrivalDialogue = true;
+            if (!this.spaceScene || !this.ship) {
+                await this._startChapter1();
+            }
+            if (this.engine.state.chapter !== 2 || !this.binarySector || !this.gateBX9) {
+                await this._startChapter2();
+            }
+
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+            FridayVoice.stop();
+
+            // Force Chapter 2 Mission 2.5 Finale right in front of active Jump Gate BX-9
+            this.engine.state.chapter = 2;
+            this.engine.state.mission = '2.5';
+            this.engine.state.chapter2Complete = false;
+            this.engine.state.ship.hull = 100;
+            this.engine.state.ship.shields = 100;
+            this.engine.state.ship.fuel = 100;
+            this.engine.state.ship.heat = 0;
+            this.engine.state.ship.power = 100;
+
+            if (this.ch2State) {
+                this.ch2State.helpedKhyron = true;
+                this.ch2State.gateKS4Activated = true;
+                this.ch2State.farewellPlayed = true;
+                this.ch2State.escapeComplete = false;
+                this.ch2State.collapseActive = false;
+            }
+            if (this.ship) {
+                ['wingtips', 'prow', 'dorsal', 'plasma_belly', 'overdrive'].forEach(p => {
+                    if (!this.ship.hasUpgrade(p)) this.ship.attachUpgradePart(p);
+                });
+            }
+            if (this.gateKS4) this.gateKS4.setState('active');
+            if (this.gateBX9) {
+                this.gateBX9.setState('active');
+                const gatePos = this.gateBX9.getPosition();
+                const frontDir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.gateBX9.group.quaternion).normalize();
+                const spawnPos = gatePos.clone().addScaledVector(frontDir, 145).add(new THREE.Vector3(0, 8, 0));
+                const lookMat = new THREE.Matrix4().lookAt(spawnPos, gatePos, new THREE.Vector3(0, 1, 0));
+                const lookQuat = new THREE.Quaternion().setFromRotationMatrix(lookMat);
+                if (this.ship) {
+                    this.ship.docked = false;
+                    this.ship._inputLocked = false;
+                    this.ship.cockpitView = false;
+                    if (this.ship.mesh) this.ship.mesh.visible = true;
+                    if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = false;
+                    this.ship.teleportTo(spawnPos, lookQuat);
+                    this.ship.velocity.set(0, 0, 0);
+                }
+            }
+
+            if (this.storyManager) this.storyManager.setMission2_5Objectives(true, true);
+            if (this.navSystem) {
+                this.navSystem.clearManualTarget();
+                this.navSystem.update(this.ship ? this.ship.getPosition() : null);
+            }
+            if (this.engine && this.engine.input) {
+                this.engine.input.keysPressed['KeyJ'] = false;
+                this.engine.input.keys['KeyJ'] = false;
+            }
+            this.engine.input.setMode('flight');
+
+            UI.notify('SHORTCUT [ALT+J] — CHAPTER 2 FINALE', 'Positioned at active Gate BX-9! Press [E] or fly through the portal to enter Chapter 3.', 'discovery', 5500);
+            UI.setText('controls-hint', 'GATE BX-9 READY — PRESS [ E ] OR FLY THROUGH PORTAL TO ENTER CHAPTER 3: THE FINAL CONCLUSION');
+        } finally {
+            this._jumpingShortcutActive = false;
+            this._skipCh2ArrivalDialogue = false;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
     // CHAPTER 2: BINARY STAR SECTOR & WHITE DWARF SUPERNOVA
     // ═══════════════════════════════════════════════════════════
     _updateChapter2(dt) {
@@ -4824,15 +5101,132 @@ class NovaFallGame {
         if (this.gateBX9) this.gateBX9.update(dt);
         if (this.gateKS4) this.gateKS4.update(dt);
 
-        // Solid hull collision bounds for Chapter 2 planets, foundry & White Dwarf
-        if (!this.ship.docked) {
+        // Solid hull collision bounds for EVERY Chapter 2 object (except Jump Gates BX-9 / KS-4)
+        let star01Pos = null;
+        let star02Pos = null;
+        if (!this._astTmpVec) this._astTmpVec = new THREE.Vector3();
+        if (this.binarySector.star01Mesh) {
+            star01Pos = new THREE.Vector3();
+            this.binarySector.star01Mesh.getWorldPosition(star01Pos);
+        }
+        if (this.binarySector.star02Mesh) {
+            star02Pos = new THREE.Vector3();
+            this.binarySector.star02Mesh.getWorldPosition(star02Pos);
+        }
+
+        if (!this.ship.docked && !this.ch2State.cutscene1Active && !this.ch2State.cutscene2Active) {
+            // Binary Star cores (Star01 & Star02, fallback center)
+            if (star01Pos) this.ship.checkCollision(star01Pos, 175, 22, false);
+            if (star02Pos) this.ship.checkCollision(star02Pos, 165, 22, false);
+            if (!star01Pos && !star02Pos) {
+                this.ship.checkCollision(this.binarySector.binaryCenterPos, 320, 22, false);
+            }
+            // Space Outpost & Mechanical Planet & White Dwarf
+            this.ship.checkCollision(this.binarySector.spaceOutpostPos, 74, 14, false);
+            this.ship.checkCollision(this.binarySector.mechanicalPlanetPos, 238, 16, false);
+            this.ship.checkCollision(this.binarySector.whiteDwarfPos, 270, 20, false);
+
+            // Chapter 2 Sector Planets
             if (this.binarySector.sectorPlanets) {
                 for (const p of this.binarySector.sectorPlanets) {
-                    this.ship.checkCollision(p.getPosition(), p.collisionRadius, 12, false);
+                    this.ship.checkCollision(p.getPosition(), p.collisionRadius, 14, false);
                 }
             }
-            this.ship.checkCollision(this.binarySector.mechanicalPlanetPos, 240, 12, false);
-            this.ship.checkCollision(this.binarySector.whiteDwarfPos, 280, 18, false);
+            // Mechanical Planet Orbiting Asteroids
+            if (this.binarySector.mechAsteroidsGroup && this.binarySector.mechAsteroidsGroup.children) {
+                for (const ma of this.binarySector.mechAsteroidsGroup.children) {
+                    ma.getWorldPosition(this._astTmpVec);
+                    if (shipPos.distanceToSquared(this._astTmpVec) < 3600) {
+                        if (this.ship.checkCollision(this._astTmpVec, 18, 10, false)) break;
+                    }
+                }
+            }
+            // Binary Sector Asteroid Belt
+            if (this.binarySector.sectorBelts && this.binarySector.sectorBelts.children) {
+                for (const ast of this.binarySector.sectorBelts.children) {
+                    ast.getWorldPosition(this._astTmpVec);
+                    if (shipPos.distanceToSquared(this._astTmpVec) < 2500) {
+                        const astRad = (ast.userData && ast.userData.collisionRadius) || 11;
+                        if (this.ship.checkCollision(this._astTmpVec, astRad, 10, false)) break;
+                    }
+                }
+            }
+            // Khyron Starfighter solid hull (when visible & not currently tethered on tow beam)
+            if (this.binarySector.khyronGroup && this.binarySector.khyronGroup.visible && !this.binarySector.towActive) {
+                this.ship.checkCollision(this.binarySector.khyronGroup.position, 12, 8, false);
+            }
+
+            // Binary Stars & White Dwarf Thermal Radiation Hazard (mirrors Chapter 1 solar radiation behavior)
+            const distStar1 = star01Pos ? shipPos.distanceTo(star01Pos) : Infinity;
+            const distStar2 = star02Pos ? shipPos.distanceTo(star02Pos) : Infinity;
+            const distBinary = Math.min(distStar1, distStar2, shipPos.distanceTo(this.binarySector.binaryCenterPos) + 120);
+            const distWD = shipPos.distanceTo(this.binarySector.whiteDwarfPos);
+            const nearBinary = distBinary < 960;
+            const nearWD = distWD < 820;
+            const dmgOverlay = document.getElementById('damage-overlay');
+
+            if (nearBinary || nearWD) {
+                this._ch2RadInDanger = true;
+                const radLabel = nearWD
+                    ? '⚠ WHITE DWARF UV RADIATION — EXTREME THERMAL SURGE'
+                    : '⚠ BINARY STELLAR RADIATION — THERMAL LEVELS INCREASING';
+                UI.showWarning(radLabel);
+                this.engine.state.ship.heat = MU.clamp(this.engine.state.ship.heat + dt * 8.5, 0, 100);
+                this.engine.state.ship.shields = Math.max(0, this.engine.state.ship.shields - dt * 5.0);
+                if (this.engine.state.ship.shields <= 0) {
+                    this.engine.state.ship.hull = Math.max(10, this.engine.state.ship.hull - dt * 3.5);
+                }
+                if (dmgOverlay) {
+                    const pulse = (Math.sin(performance.now() * 0.008) + 1) * 0.5;
+                    dmgOverlay.style.opacity = (0.16 + pulse * 0.28).toFixed(2);
+                    dmgOverlay.classList.add('active');
+                }
+                if (!this._ch2RadSpoken) {
+                    this._ch2RadSpoken = true;
+                    UI.notify(nearWD ? 'WHITE DWARF RADIATION' : 'BINARY SOLAR RADIATION', 'Extreme stellar thermal flux ahead! Pull back from the star.', 'warning', 3500);
+                    FridayVoice.speak(nearWD
+                        ? "Warning: extreme ultraviolet radiation from the White Dwarf! Pull back immediately!"
+                        : "Warning: binary star thermal radiation spiking! Pull away from the stars immediately.");
+                    if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+                        this.audioManager.playAlert(1.1);
+                    }
+                }
+                // Critical thermal overload -> emergency safe-orbit push
+                if ((distBinary < 420 || distWD < 360) && !this._ch2RadRespawning) {
+                    this._ch2RadRespawning = true;
+                    this.engine.flashDamage();
+                    UI.notify('THERMAL OVERLOAD', 'Emergency thrusters deflected Milano out of star corona!', 'danger', 3200);
+                    const corePos = nearWD ? this.binarySector.whiteDwarfPos : (distStar1 <= distStar2 && star01Pos ? star01Pos : (star02Pos || this.binarySector.binaryCenterPos));
+                    const outDir = shipPos.clone().sub(corePos);
+                    if (outDir.lengthSq() < 1) outDir.set(0, 0, 1);
+                    outDir.normalize();
+                    const safePos = corePos.clone().addScaledVector(outDir, 1520);
+                    safePos.y = 60;
+                    const lookOut = new THREE.Matrix4().lookAt(safePos, safePos.clone().add(outDir), new THREE.Vector3(0, 1, 0));
+                    this.ship.teleportTo(safePos, new THREE.Quaternion().setFromRotationMatrix(lookOut));
+                    this.engine.state.ship.heat = 28;
+                    UI.hideWarning();
+                    if (dmgOverlay) {
+                        dmgOverlay.style.opacity = '';
+                        dmgOverlay.classList.remove('active');
+                    }
+                    this._ch2RadInDanger = false;
+                    this._ch2RadSpoken = false;
+                    this._ch2RadRespawning = false;
+                }
+            } else {
+                if (this._ch2RadInDanger && distBinary >= 1080 && distWD >= 940) {
+                    UI.hideWarning();
+                    if (dmgOverlay && this.engine.state.ship.hull > 25) {
+                        dmgOverlay.style.opacity = '';
+                        dmgOverlay.classList.remove('active');
+                    }
+                    this._ch2RadInDanger = false;
+                }
+                if (distBinary > 1250 && distWD > 1100) {
+                    this._ch2RadSpoken = false;
+                }
+            }
         }
 
         // White Dwarf 10:00 Collapse Countdown & 2:00 Doomsday Orange Plasma Waves
@@ -5762,6 +6156,760 @@ class NovaFallGame {
             if (p !== undefined) p.catch(() => {});
         } else {
             finishCh2();
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // ALT + K SHORTCUT -> CHAPTER 3: GALACTIC CORE & FINAL CONCLUSION
+    // ═══════════════════════════════════════════════════════════
+    async _jumpToChapter3() {
+        if (this._jumpingShortcutActive) return;
+        this._jumpingShortcutActive = true;
+        try {
+            FridayVoice.stop();
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+            const titleScreen = document.getElementById('title-screen');
+            if (titleScreen) titleScreen.classList.add('hidden');
+            if (this.chapter0) {
+                if (typeof this.chapter0.cleanup === 'function') this.chapter0.cleanup();
+                this.chapter0 = null;
+            }
+            if (!this.spaceScene || !this.ship) {
+                await this._startChapter1();
+                if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+                FridayVoice.stop();
+            }
+            await this._startChapter3();
+            UI.notify('SHORTCUT [ALT+K] — CHAPTER 3', 'Entered Galactic Core! Energize Relay Gates C-1..C-3.', 'discovery', 5000);
+        } finally {
+            this._jumpingShortcutActive = false;
+        }
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // CHAPTER 3: MILKY WAY GALAXY, BLACK HOLE SLINGSHOT & ROGUE FLEET
+    // ═══════════════════════════════════════════════════════════
+    async _startChapter3() {
+        if (this._startingChapter3) return;
+        this._startingChapter3 = true;
+
+        try {
+            const scene = this.spaceScene;
+            if (!scene) return;
+
+            FridayVoice.stop();
+            if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+            if (typeof this._stopCh2TowFlightSubtitles === 'function') this._stopCh2TowFlightSubtitles();
+            ['ch2-countdown-hud', 'ch2-outpost-upgrade-modal', 'ch2-mech-bay-modal', 'ch2-khyron-cutscene-overlay',
+             'ch2-explosion-overlay', 'ch2-flight-subtitle', 'ch3-gate-mg-modal', 'ch3-combat-hud', 'ch3-targeting-scope', 'ch3-slingshot-hud', 'ch3-victory-overlay']
+                .forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+            if (this.engine) this.engine.renderSuspended = false;
+
+            const disposeObj = (obj) => {
+                if (!obj) return;
+                const node = obj.group || obj.mesh || obj;
+                if (typeof obj.removeFromScene === 'function') obj.removeFromScene();
+                else if (node && node.parent) node.parent.remove(node);
+                if (node && typeof node.traverse === 'function') {
+                    node.traverse((c) => {
+                        if (c.geometry && typeof c.geometry.dispose === 'function') c.geometry.dispose();
+                        if (c.material) {
+                            const mats = Array.isArray(c.material) ? c.material : [c.material];
+                            mats.forEach(m => { if (m.map) m.map.dispose(); if (typeof m.dispose === 'function') m.dispose(); });
+                        }
+                    });
+                }
+            };
+
+            // Clear Chapter 1 & Chapter 2 bodies cleanly so our expanded Milky Way Galaxy GLB fills space!
+            if (this.aureliaSystem && typeof this.aureliaSystem.removeFromScene === 'function') this.aureliaSystem.removeFromScene();
+            if (this.aureliaSystem && typeof this.aureliaSystem.removeSystemBodiesKeepSkybox === 'function') this.aureliaSystem.removeSystemBodiesKeepSkybox();
+            this.aureliaSystem = null;
+            [this.skyport, this.observatory, this.rangerOutpostStation, this.rangerOutpost, this.relaySatellite,
+             this.gateRX7, this.disabledGate, this.strangeSignal, this.abandonedRelay, this.firstAnomaly,
+             this.binarySector, this.gateBX9, this.gateKS4].forEach(disposeObj);
+            if (this.solarPlants) this.solarPlants.forEach(disposeObj);
+            if (this.ch1NavWaypoints) this.ch1NavWaypoints.forEach(disposeObj);
+            if (this.threeSignalMarkers) this.threeSignalMarkers.forEach(disposeObj);
+            if (this.ch1OrbitLines) this.ch1OrbitLines.forEach(disposeObj);
+            this.binarySector = null; this.gateBX9 = null; this.gateKS4 = null;
+            this.skyport = null; this.observatory = null; this.disabledGate = null; this.solarPlants = [];
+            if (this.ch3Combat) { this.ch3Combat.dispose(); this.ch3Combat = null; }
+            if (this.ch3Sector) { this.ch3Sector.removeFromScene(); this.ch3Sector = null; }
+
+            // Remove Chapter 1/2 Iris/Helix nebulae and old starfield in Chapter 3 ONLY so Milky Way GLB stands out cleanly!
+            const ch3SceneStrip = [];
+            scene.traverse((obj) => {
+                const n = (obj.name || '').toLowerCase();
+                if (n.includes('nebula') || n.includes('helix') || n === 'starfield') {
+                    ch3SceneStrip.push(obj);
+                }
+            });
+            ch3SceneStrip.forEach((obj) => {
+                if (obj.parent) obj.parent.remove(obj);
+            });
+
+            if (this.interactionSystem && typeof this.interactionSystem.clear === 'function') {
+                this.interactionSystem.clear();
+            }
+
+            this.engine.state.chapter = 3;
+            this.engine.state.location = 'MILKY WAY GALACTIC CORE';
+            this.engine.state.mission = '3.1';
+            this.engine.state.mapUnlocked = true;
+            this.engine.state.chapter3Complete = false;
+
+            // Ensure Warship Milano carries full Chapter 2 upgrades into Chapter 3!
+            if (this.ship) {
+                ['wingtips', 'prow', 'dorsal', 'plasma_belly', 'overdrive'].forEach((part) => {
+                    if (!this.ship.hasUpgrade(part)) this.ship.attachUpgradePart(part);
+                });
+            }
+
+            this.ch3Sector = new Chapter3SectorSystem(scene);
+            this.ch3Combat = new Chapter3CombatSystem(this.engine, scene, this.ship);
+            this._bhCaptured = false;
+            this._bhWarnSpoken = false;
+            this.ch3State = {
+                relayDone: [false, false, false],
+                fleetCutscenePlayed: false,
+                fleetCutsceneActive: false,
+                combatStarted: false,
+                ambushTriggered: false,
+                khyronCutsceneActive: false,
+                gateTimer: 60,
+                gateCountdownActive: false,
+                slingshotPhase: 'power', // 'power' -> 'orbit' -> 'boost' -> 'launch'
+                slingshotLaps: 0,
+                slingshotAccumAngle: 0,
+                lastOrbitAngle: null,
+                _slingshotBoostTimer: 0,
+                finaleTriggered: false
+            };
+
+            if (this.ship) {
+                this.ship.docked = false;
+                this.ship._inputLocked = false;
+                this.ship.cockpitView = false;
+                if (this.ship.mesh) this.ship.mesh.visible = true;
+                if (this.ship.cockpitMesh) this.ship.cockpitMesh.visible = false;
+                const spawnPos = new THREE.Vector3(-1200, 120, 4600);
+                const lookM = new THREE.Matrix4().lookAt(spawnPos, this.ch3Sector.relayPositions[0], new THREE.Vector3(0, 1, 0));
+                this.ship.teleportTo(spawnPos, new THREE.Quaternion().setFromRotationMatrix(lookM));
+                this.ship.velocity.set(0, 0, 0);
+            }
+
+            this.engine.state.ship.hull = 100;
+            this.engine.state.ship.shields = 100;
+            this.engine.state.ship.fuel = 100;
+            this.engine.state.ship.heat = 0;
+            this.engine.state.ship.power = 100;
+            this.engine.input.setMode('flight');
+
+            // Register [E] Interactables on 3 Relay Gates & SOLARA HOME GATE MX-0
+            if (this.interactionSystem) {
+                this.ch3Sector.relayGates.forEach((gate, idx) => {
+                    this.interactionSystem.register(gate, {
+                        name: gate.config.name,
+                        action: `Sync Relay Capacitor [E]`,
+                        key: 'E',
+                        range: 195,
+                        condition: () => this.engine.state.chapter === 3 && this.engine.state.mission === '3.1' && !this.ch3State.relayDone[idx] && !this.ch3Sector.relayDestroyed,
+                        callback: () => {
+                            this.engine.input.exitPointerLock();
+                            this.engine.input.setMode('ui');
+                            this.ch3MiniGame.open(idx, gate.config.name, () => {
+                                this.ch3State.relayDone[idx] = true;
+                                gate.setState('active');
+                                const doneCount = this.ch3State.relayDone.filter(Boolean).length;
+                                if (this.storyManager) this.storyManager.setMission3_1Objectives(doneCount);
+                                if (this.navSystem) this.navSystem.update(this.ship ? this.ship.getPosition() : null);
+                                this.engine.input.setMode('flight');
+                                UI.notify(`${gate.config.name} ONLINE`, `${doneCount}/3 Relay Jump Gates energized!`, 'discovery', 4200);
+
+                                if (doneCount === 3 && !this.ch3State.fleetCutscenePlayed) {
+                                    this.ch3State.fleetCutscenePlayed = true;
+                                    this.ch3Sector.mainGate.setState('active');
+                                    this._playCh3RogueFleetCutscene();
+                                }
+                            });
+                        }
+                    });
+                });
+
+                this.interactionSystem.register(this.ch3Sector.mainGate, {
+                    name: 'SOLARA HOME GATE MX-0',
+                    action: 'Ignite Home Jumpchain [E]',
+                    key: 'E',
+                    range: 245,
+                    condition: () => this.engine.state.chapter === 3 && ((this.engine.state.mission === '3.3' && !this.ch3State.ambushTriggered) || this.engine.state.mission === '3.5') && !this.ch3State.finaleTriggered,
+                    callback: () => {
+                        if (this.engine.state.mission === '3.3' && !this.ch3State.ambushTriggered) {
+                            this.ch3State.ambushTriggered = true;
+                            this.ch3Sector.mainGate.setState('active');
+                            UI.notify('SOLARA GATE MX-0 IGNITING!', 'Portal aperture stabilizing — WAIT, INCOMING SHOCK BLAST!', 'warning', 2800);
+                            this._triggerCh3AmbushKnockback();
+                        } else if (this.engine.state.mission === '3.5') {
+                            this._completeChapter3Finale();
+                        }
+                    }
+                });
+            }
+
+            if (this.storyManager) this.storyManager.startChapter3();
+            if (this.navSystem) this.navSystem.update(this.ship ? this.ship.getPosition() : null);
+
+            UI.notify('CHAPTER 3: FINAL CONCLUSION', 'Milky Way Core reached! Power all 3 Relay Gates first.', 'discovery', 5500);
+            UI.setText('controls-hint', 'MISSION 3.1: ENERGIZE RELAY GATES C-1, C-2 & C-3 [ E ] | [SHIFT] BOOST');
+            if (Characters.chapter3) {
+                setTimeout(() => {
+                    if (this.engine.state.chapter === 3 && this.dialogueSystem && !this.dialogueSystem.isActive()) {
+                        this.dialogueSystem.startConversation(Characters.chapter3.getGalacticArrival());
+                    }
+                }, 750);
+            }
+        } finally {
+            this._startingChapter3 = false;
+        }
+    }
+
+    _updateChapter3(dt) {
+        if (!this.ch3Sector || !this.ship) return;
+        const shipPos = this.ship.getPosition();
+
+        const slingshotReady = this.ch3State.slingshotPhase === 'boost' || this.ch3State.slingshotPhase === 'launch';
+        this.ch3Sector.update(dt, slingshotReady);
+
+        // Update Chapter 3 Action Combat & Check Wave 3 Completion
+        if (this.ch3Combat) {
+            this.ch3Combat.update(dt, () => {
+                // Mothership weak points shattered -> unlock escape sprint to Main Gate!
+                this.engine.state.mission = '3.3';
+                if (this.storyManager) this.storyManager.setMission3_3Objectives();
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                UI.notify('MOTHERSHIP CRIPPLED!', 'Reactor nodes down! Race to SOLARA HOME GATE MX-0 [E] right now!', 'discovery', 5500);
+                UI.setText('controls-hint', 'MISSION 3.3: RACE TO SOLARA HOME GATE MX-0 [ E ] TO ESCAPE!');
+            });
+        }
+
+        if (this.ch3State.fleetCutsceneActive || this.ch3State.khyronCutsceneActive || this.ch3State.finaleTriggered || this.ship.docked || this._bhCaptured) {
+            return;
+        }
+
+        // Solid hull collisions across Chapter 3 (except Jump Gates C-1..C-3 & MX-0): planets, Mothership & enemy hulls
+        for (const p of this.ch3Sector.sectorPlanets) {
+            this.ship.checkCollision(p.getPosition(), p.colR, 16, false);
+        }
+        if (this.ch3Combat) {
+            if (this.ch3Combat.mothership) {
+                const ms = this.ch3Combat.mothership;
+                const msFwd = new THREE.Vector3(0, 0, 1).applyQuaternion(ms.quaternion);
+                const msRight = new THREE.Vector3(1, 0, 0).applyQuaternion(ms.quaternion);
+                const msC = ms.position;
+                this.ship.checkCollision(msC, 54, 18, false);
+                this.ship.checkCollision(msC.clone().addScaledVector(msFwd, 85), 42, 18, false);
+                this.ship.checkCollision(msC.clone().addScaledVector(msFwd, -85), 48, 18, false);
+                this.ship.checkCollision(msC.clone().addScaledVector(msRight, 76), 34, 16, false);
+                this.ship.checkCollision(msC.clone().addScaledVector(msRight, -76), 34, 16, false);
+            }
+            for (const en of this.ch3Combat.enemies) {
+                this.ship.checkCollision(en.mesh.position, en.hitRadius * 0.72, 12, false);
+            }
+        }
+
+        // Universal Black Hole Gravity Pull & Event Horizon Capture across ALL Chapter 3 missions
+        const bhPos = this.ch3Sector.blackHolePos;
+        const toBH = bhPos.clone().sub(shipPos);
+        const distToBH = toBH.length();
+        if (distToBH < 1650 && this.ch3State.slingshotPhase !== 'launch') {
+            const pullDir = distToBH > 0.1 ? toBH.clone().normalize() : new THREE.Vector3(0, 0, 1);
+            if (distToBH < 520) {
+                const pullStrength = 220 + (520 - distToBH) * 1.15;
+                this.ship.velocity.addScaledVector(pullDir, pullStrength * dt);
+                this.ship.position.addScaledVector(pullDir, pullStrength * 0.18 * dt);
+                this.ship._updateMesh();
+                UI.showWarning('⚠ BLACK HOLE EVENT HORIZON — THRUST OUTWARD NOW!');
+                if (!this._bhWarnSpoken) {
+                    this._bhWarnSpoken = true;
+                    UI.notify('EVENT HORIZON CRITICAL!', 'Black Hole tidal pull overwhelming engines — pull away immediately!', 'danger', 3200);
+                    FridayVoice.speak("Critical gravity shear! Pull away from the Black Hole event horizon immediately!");
+                }
+            } else {
+                const gentlePull = 34 + (1650 - distToBH) * 0.032;
+                this.ship.velocity.addScaledVector(pullDir, gentlePull * dt);
+                this.ship.position.addScaledVector(pullDir, gentlePull * 0.08 * dt);
+                this.ship._updateMesh();
+                if (this._bhWarnSpoken) {
+                    UI.hideWarning();
+                    this._bhWarnSpoken = false;
+                }
+            }
+
+            // Crossed inner Singularity Horizon (< 210m) -> sucked straight inside & destroyed!
+            if (distToBH < 210 && !this._bhCaptured && !this._shipExploded) {
+                this._bhCaptured = true;
+                this._shipExploded = true;
+                this.ship._inputLocked = true;
+                UI.hideWarning();
+                UI.notify('EVENT HORIZON BREACHED', 'Milano crushed by Galactic Black Hole singularity!', 'danger', 3500);
+                if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+                    this.audioManager.playAlert(1.2);
+                }
+                const startP = shipPos.clone();
+                const suckT0 = performance.now();
+                const suckAnim = (now) => {
+                    const st = Math.min(1, (now - suckT0) / 600);
+                    this.ship.position.lerpVectors(startP, bhPos, st * st);
+                    this.ship.position.y += Math.sin(st * 18) * (1 - st) * 6;
+                    this.ship._updateMesh();
+                    if (st < 1) {
+                        requestAnimationFrame(suckAnim);
+                    } else {
+                        this._showMissionFailedModal('CONSUMED BY GALACTIC BLACK HOLE SINGULARITY');
+                    }
+                };
+                requestAnimationFrame(suckAnim);
+                return;
+            }
+        } else if (this._bhWarnSpoken) {
+            UI.hideWarning();
+            this._bhWarnSpoken = false;
+        }
+
+        // 2:00 Main Gate Countdown Timer (Mission 3.5)
+        if (this.ch3State.gateCountdownActive) {
+            this.ch3State.gateTimer = Math.max(0, this.ch3State.gateTimer - dt);
+            const mins = Math.floor(this.ch3State.gateTimer / 60);
+            const secs = Math.floor(this.ch3State.gateTimer % 60);
+            const tEl = document.getElementById('ch3-gate-timer');
+            if (tEl) tEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+            if (this.ch3State.gateTimer <= 0 && !this._shipExploded) {
+                this._shipExploded = true;
+                this.ship._inputLocked = true;
+                this._showMissionFailedModal('MAIN JUMP GATE MX-0 COLLAPSED — TIMELINE LOST');
+                return;
+            }
+        }
+
+        // Mission 3.3: Player flies up to SOLARA HOME GATE MX-0 to activate [E]; safety fallback if entering aperture directly
+        if (this.engine.state.mission === '3.3' && !this.ch3State.ambushTriggered) {
+            const distGate = shipPos.distanceTo(this.ch3Sector.mainGatePos);
+            if (distGate < 95) {
+                this.ch3State.ambushTriggered = true;
+                this.ch3Sector.mainGate.setState('active');
+                this._triggerCh3AmbushKnockback();
+                return;
+            }
+        }
+
+        // Mission 3.5: Gravitational Slingshot Physics around Central Black Hole (0/1 Laps -> [SHIFT] Launch!)
+        if (this.engine.state.mission === '3.5') {
+            const bhPos = this.ch3Sector.blackHolePos;
+            const toBH = bhPos.clone().sub(shipPos);
+            const horizR = Math.hypot(toBH.x, toBH.z);
+            const stepEl = document.getElementById('ch3-sling-step');
+            const fillEl = document.getElementById('ch3-sling-fill');
+
+            // Step 1: Engine power allocation ([1])
+            if (this.ch3State.slingshotPhase === 'power') {
+                const engPwr = this.engine.state.ship.powerRouting ? this.engine.state.ship.powerRouting.engine : 2;
+                if (this.engine.input.isPressed('Digit1') || engPwr >= 3) {
+                    if (this.engine.state.ship.powerRouting) {
+                        this.engine.state.ship.powerRouting.engine = Math.max(3, engPwr);
+                    }
+                    this.ch3State.slingshotPhase = 'orbit';
+                    this.ch3State.slingshotLaps = 0;
+                    this.ch3State.slingshotAccumAngle = 0;
+                    this.ch3State.lastOrbitAngle = Math.atan2(shipPos.z, shipPos.x);
+                    this.ch3Sector.slingshotGuideGroup.visible = true;
+                    if (this.storyManager) this.storyManager.setMission3_5Objectives('orbit', 0);
+                    UI.notify('ENGINE DRIVE ROUTED', 'Enter the cyan Black Hole Orbit Ring & complete ONE orbit (DO NOT boost yet)!', 'discovery', 5000);
+                }
+            } else if (this.ch3State.slingshotPhase === 'orbit') {
+                // Track 1-lap angular sweep safely around the cyan Black Hole Orbit Ring (740m–1750m)
+                const horizR2 = horizR;
+                if (horizR2 >= 420 && horizR2 <= 1750) {
+                    if (this.ship.boosting && (!this._lastBoostWarn || performance.now() - this._lastBoostWarn > 3500)) {
+                        this._lastBoostWarn = performance.now();
+                        UI.notify('HOLD BOOST!', 'Build orbital momentum cleanly first — wait for 1/1 Orbit Lock!', 'warning', 2600);
+                    }
+
+                    const curAng = Math.atan2(shipPos.z, shipPos.x);
+                    if (this.ch3State.lastOrbitAngle !== null) {
+                        let dA = curAng - this.ch3State.lastOrbitAngle;
+                        while (dA > Math.PI) dA -= Math.PI * 2;
+                        while (dA < -Math.PI) dA += Math.PI * 2;
+                        this.ch3State.slingshotAccumAngle += Math.abs(dA);
+                    }
+                    this.ch3State.lastOrbitAngle = curAng;
+
+                    const lapsExact = this.ch3State.slingshotAccumAngle / (Math.PI * 2);
+                    const wholeLaps = Math.min(1, Math.floor(lapsExact));
+                    if (wholeLaps > this.ch3State.slingshotLaps) {
+                        this.ch3State.slingshotLaps = wholeLaps;
+                        if (this.audioManager && this.audioManager.initialized) this.audioManager.playDiscoveryChime();
+                        if (this.storyManager) this.storyManager.setMission3_5Objectives('orbit', wholeLaps);
+                    }
+                    if (fillEl) fillEl.style.width = `${Math.min(100, Math.round(lapsExact * 100))}%`;
+                    if (stepEl) stepEl.textContent = `STEP 2: ORBIT BLACK HOLE (${Math.min(1, wholeLaps)}/1 LAPS · CRUISE ONLY)`;
+
+                    if (this.ch3State.slingshotLaps >= 1) {
+                        this.ch3State.slingshotPhase = 'boost';
+                        if (this.storyManager) this.storyManager.setMission3_5Objectives('boost', 1);
+                        if (this.navSystem) this.navSystem.update(shipPos);
+                        UI.notify('OBERTH WINDOW READY!', 'Gravity well charged — PRESS [ SHIFT ] NOW to slingshot straight into MX-0!', 'discovery', 5500);
+                        FridayVoice.speak("Orbit complete! Periapsis aligned toward Main Gate MX-0 — hit your thrusters with Shift right now!", 'friday');
+                    }
+                } else {
+                    if (stepEl) stepEl.textContent = 'STEP 2: FLY INSIDE THE CYAN BLACK HOLE ORBIT RING!';
+                }
+            } else if (this.ch3State.slingshotPhase === 'boost') {
+                if (fillEl) fillEl.style.width = '100%';
+                if (stepEl) {
+                    stepEl.textContent = 'STEP 3: OBERTH ALIGNED — PRESS [ SHIFT ] TO LAUNCH AT MAIN GATE!';
+                    stepEl.style.color = '#ffd700';
+                }
+                const pressedBoost = this.engine.input.isDown('ShiftLeft') || this.engine.input.isDown('ShiftRight') || this.ship.boosting;
+                if (pressedBoost) {
+                    this.ch3State.slingshotPhase = 'launch';
+                    this.ch3State._slingshotBoostTimer = 6.0;
+                    if (this.storyManager) this.storyManager.setMission3_5Objectives('launch', 1);
+                    UI.triggerSlipstream();
+                    UI.notify('GRAVITATIONAL SLINGSHOT!', 'Hyper-velocity catapult engaged toward SOLARA HOME GATE MX-0!', 'discovery', 4500);
+                }
+            } else if (this.ch3State.slingshotPhase === 'launch') {
+                this.ch3State._slingshotBoostTimer = Math.max(0, this.ch3State._slingshotBoostTimer - dt);
+                const toGate = this.ch3Sector.mainGatePos.clone().sub(shipPos);
+                if (toGate.length() > 80) {
+                    const gDir = toGate.normalize();
+                    this.ship.velocity.lerp(gDir.multiplyScalar(980), Math.min(1, dt * 4.5));
+                    this.ship.glideBoostTimer = 1.0;
+                    if (this.camera) {
+                        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 78, dt * 4);
+                        this.camera.updateProjectionMatrix();
+                    }
+                }
+                if (stepEl) {
+                    stepEl.textContent = '🚀 SLINGSHOT BOOST ACTIVE — IMPACTING PORTAL MX-0!';
+                    stepEl.style.color = '#00ffaa';
+                }
+            }
+
+            // Entering Main Gate MX-0 completes Chapter 3 cleanly!
+            const distToMain = shipPos.distanceTo(this.ch3Sector.mainGatePos);
+            if (distToMain < 88 || (distToMain < 240 && this.engine.input.isPressed('KeyE'))) {
+                this._completeChapter3Finale();
+            }
+        }
+    }
+
+    _playCh3RogueFleetCutscene() {
+        if (!this.ch3Sector || !this.ch3Combat || !this.ship) return;
+        this.ch3State.fleetCutsceneActive = true;
+        this.ship._inputLocked = true;
+        this.ship.velocity.set(0, 0, 0);
+        this.engine.input.exitPointerLock();
+        this.engine.input.setMode('ui');
+
+        const cam = this.camera;
+        if (cam) cam.userData.cinematic = true;
+
+        const baseShipPos = this.ship.getPosition().clone();
+        const dirToGate = this.ch3Sector.mainGatePos.clone().sub(baseShipPos).normalize();
+        const lookMat = new THREE.Matrix4().lookAt(baseShipPos, this.ch3Sector.mainGatePos, new THREE.Vector3(0, 1, 0));
+        this.ship.quaternion.setFromRotationMatrix(lookMat);
+        this.ship._updateMesh();
+
+        // Spawn massive Helveta Mothership + 6 Heavy Escorts + 10 Small Interceptors!
+        this.ch3Combat.spawnShowcaseArmada(baseShipPos, this.ch3Sector.mainGatePos);
+
+        const subEl = document.getElementById('ch2-flight-subtitle');
+        const subSpk = document.getElementById('ch2-sub-speaker');
+        const subTxt = document.getElementById('ch2-sub-text');
+        const showSub = (speaker, text, voiceKey) => {
+            if (subEl && subSpk && subTxt) {
+                subSpk.textContent = speaker;
+                subTxt.textContent = text;
+                subEl.style.display = 'block';
+            }
+            FridayVoice.speak(text, voiceKey);
+        };
+
+        UI.notify('⚠ ROGUE ARMADA WARP-IN', 'Giant Helveta Mothership & Dark-Smoke Fleet inbound!', 'danger', 5500);
+        showSub('FRIDAY [AI]', 'Alert! Massive slipstream rupture ahead—it is the Rogue Helveta Mothership flanked by six heavy cruisers and ten light interceptors!', 'friday');
+
+        const elironCue = setTimeout(() => {
+            if (!this.ch3State || !this.ch3State.fleetCutsceneActive) return;
+            showSub('ELIRON', 'Look at the armor on that dreadnought... Escorts spreading out! Weapons hot, FRIDAY—we punch straight through their vanguard!', 'eliron');
+        }, 5000);
+
+        const startTs = performance.now();
+        const duration = 10000;
+        let finished = false;
+        let rafId = null;
+
+        const finishCutscene = () => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(elironCue);
+            FridayVoice.stop();
+            if (subEl) subEl.style.display = 'none';
+            window.removeEventListener('keydown', onSkip);
+            if (rafId) cancelAnimationFrame(rafId);
+
+            this.ch3State.fleetCutsceneActive = false;
+            if (cam) cam.userData.cinematic = false;
+            this.ship._inputLocked = false;
+            this.engine.input.setMode('flight');
+
+            this.ch3State.combatStarted = true;
+            this.engine.state.mission = '3.2';
+            if (this.storyManager) this.storyManager.setMission3_2Objectives(1);
+            this.ch3Combat.startCombat();
+            if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+            UI.setText('controls-hint', 'COMBAT HOT: [L-CLICK] PLASMA | [RMB/B] 30S BELLY BLAST | [Y] DODGE DRIFT | [SHIFT] BOOST');
+
+            if (Characters.chapter3 && this.dialogueSystem && !this.dialogueSystem.isActive()) {
+                this.dialogueSystem.startConversation(Characters.chapter3.getRogueAmbushAlert());
+            }
+        };
+
+        const onSkip = (e) => {
+            if (e.code === 'KeyT' || e.code === 'Escape') finishCutscene();
+        };
+        window.addEventListener('keydown', onSkip);
+
+        const rightVec = new THREE.Vector3().crossVectors(dirToGate, new THREE.Vector3(0, 1, 0)).normalize();
+        const animate = (now) => {
+            if (finished) return;
+            const t = Math.min(1, (now - startTs) / duration);
+            const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+
+            if (cam && this.ch3Combat.mothership) {
+                const msPos = this.ch3Combat.mothership.position;
+                const camStart = baseShipPos.clone().addScaledVector(dirToGate, -70).addScaledVector(rightVec, -90).add(new THREE.Vector3(0, 55, 0));
+                const camEnd = msPos.clone().addScaledVector(dirToGate, -460).addScaledVector(rightVec, 180).add(new THREE.Vector3(0, 110, 0));
+                cam.position.lerpVectors(camStart, camEnd, ease);
+                cam.lookAt(msPos);
+            }
+
+            if (t >= 1) {
+                finishCutscene();
+                return;
+            }
+            rafId = requestAnimationFrame(animate);
+        };
+        rafId = requestAnimationFrame(animate);
+    }
+
+    _triggerCh3AmbushKnockback() {
+        if (!this.ch3Sector || !this.ship) return;
+        this.ch3State.khyronCutsceneActive = true;
+        this.ship._inputLocked = true;
+        this.ship.velocity.set(0, 0, 0);
+        if (this.ch3Combat) this.ch3Combat.stopCombat();
+
+        // NO red screen damage overlay/flash in Chapter 3!
+        this.engine.state.ship.shields = 0;
+        this.engine.state.ship.hull = 32;
+        if (this.audioManager && this.audioManager.initialized && typeof this.audioManager.playAlert === 'function') {
+            this.audioManager.playAlert(1.0);
+        }
+
+        // Destroy all 3 Relay Gates + hurl Milano backward beyond the Black Hole (~10,200m from Main Gate!)
+        this.ch3Sector.destroyRelayGates();
+        const blastPos = new THREE.Vector3(0, 120, 3400);
+        const lookM = new THREE.Matrix4().lookAt(blastPos, this.ch3Sector.blackHolePos, new THREE.Vector3(0, 1, 0));
+        this.ship.teleportTo(blastPos, new THREE.Quaternion().setFromRotationMatrix(lookM));
+
+        // Deploy Khyron + 30 Allied Vanguard Jedi Starfighters rising upward from below the screen!
+        const msPos = this.ch3Combat && this.ch3Combat.mothership
+            ? this.ch3Combat.mothership.position.clone()
+            : this.ch3Sector.mainGatePos.clone().add(new THREE.Vector3(0, 60, 700));
+        this.ch3Sector.deployKhyronArmada(blastPos, msPos);
+
+        const cam = this.camera;
+        if (cam) cam.userData.cinematic = true;
+        this.engine.input.exitPointerLock();
+        this.engine.input.setMode('ui');
+
+        const subEl = document.getElementById('ch2-flight-subtitle');
+        const subSpk = document.getElementById('ch2-sub-speaker');
+        const subTxt = document.getElementById('ch2-sub-text');
+        const setRescueSub = (speaker, text, voiceKey) => {
+            if (subEl && subSpk && subTxt) {
+                subSpk.textContent = speaker;
+                subTxt.textContent = text;
+                subEl.style.display = 'block';
+            }
+            FridayVoice.speak(text, voiceKey);
+        };
+
+        UI.notify('⚠ MOTHERSHIP AMBUSH BLAST', 'Milano staggered beyond the Black Hole! Hold on—unknown contacts rising!', 'danger', 5000);
+        setRescueSub('ELIRON', 'Mayday... Mothership shock-cannon knocked out our shields! Thrusters dead—wait, what are those starfighters rising from below?!', 'eliron');
+
+        const khyronCue = setTimeout(() => {
+            if (!this.ch3State || !this.ch3State.khyronCutsceneActive) return;
+            setRescueSub('KHYRON', 'Do you need any help, Eliron?! Thirty Vanguard Jedi starfighters coming up on your flank!', 'khyron');
+        }, 4200);
+
+        const startTs = performance.now();
+        const duration = 10000;
+        let lastFrameTs = startTs;
+        let done = false;
+        let rafId = null;
+
+        const finishSetup = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(khyronCue);
+            FridayVoice.stop();
+            if (subEl) subEl.style.display = 'none';
+            window.removeEventListener('keydown', onSkip);
+            if (rafId) cancelAnimationFrame(rafId);
+
+            if (cam) cam.userData.cinematic = false;
+            if (this.ship.shipModel) this.ship.shipModel.rotation.z = 0;
+
+            const enterMission35 = () => {
+                this.ch3State.khyronCutsceneActive = false;
+                this.ship._inputLocked = false;
+                this.engine.state.mission = '3.5';
+                this.ch3State.gateCountdownActive = true;
+                this.ch3State.gateTimer = 60;
+                this.ch3State.slingshotPhase = 'power';
+
+                const hud = document.getElementById('ch3-slingshot-hud');
+                if (hud) hud.style.display = 'block';
+                const tEl = document.getElementById('ch3-gate-timer');
+                if (tEl) tEl.textContent = '01:00';
+                const stepEl = document.getElementById('ch3-sling-step');
+                if (stepEl) stepEl.textContent = 'STEP 1: PRESS [1] ENGINE DRIVE & ORBIT BLACK HOLE (0/1 LAPS)';
+                if (this.storyManager) this.storyManager.setMission3_5Objectives('power', 0);
+                if (this.navSystem) this.navSystem.update(this.ship.getPosition());
+                this.engine.input.setMode('flight');
+
+                UI.notify('KHYRON ARMADA ENGAGED!', '30 Vanguard ships pin the Mothership! Slingshot around the Black Hole within 01:00!', 'danger', 6500);
+                UI.setText('controls-hint', 'MISSION 3.5: PRESS [1] ENGINE DRIVE -> ORBIT BLACK HOLE ONCE -> [SHIFT] SLINGSHOT TO MX-0!');
+            };
+
+            if (Characters.chapter3 && this.dialogueSystem) {
+                this.dialogueSystem.startConversation({
+                    ...Characters.chapter3.getKhyronArmadaRescue(),
+                    onEnd: enterMission35
+                });
+            } else {
+                enterMission35();
+            }
+        };
+
+        const onSkip = (e) => {
+            if (e.code === 'KeyT' || e.code === 'Escape') finishSetup();
+        };
+        window.addEventListener('keydown', onSkip);
+
+        const shipFwd = this.ship.getForward().clone();
+        const shipRight = this.ship.getRight().clone();
+        const animateRescue = (now) => {
+            if (done) return;
+            const dt = Math.min(0.05, (now - lastFrameTs) / 1000);
+            lastFrameTs = now;
+            const elapsed = now - startTs;
+            const t = Math.min(1, elapsed / duration);
+
+            // Stagger Milano visually for the first 3.6s from shockwave, then stabilize as armada ascends
+            if (this.ship.shipModel) {
+                const damp = Math.max(0, 1 - t * 1.8);
+                this.ship.shipModel.rotation.z = Math.sin(elapsed * 0.011) * 0.42 * damp;
+            }
+            if (this.ch3Sector) this.ch3Sector.update(dt, false);
+
+            // Heroic camera behind-and-below Milano showing the 30 Khyron Jedi Starfighters rising up from bottom!
+            if (cam) {
+                const cPos = blastPos.clone()
+                    .addScaledVector(shipFwd, -46 + t * 14)
+                    .addScaledVector(shipRight, 24 - t * 48)
+                    .add(new THREE.Vector3(0, -10 + t * 28, 0));
+                cam.position.copy(cPos);
+                const focusPt = blastPos.clone().addScaledVector(shipFwd, 180).add(new THREE.Vector3(0, -40 + t * 65, 0));
+                cam.lookAt(focusPt);
+            }
+
+            if (t >= 1) {
+                finishSetup();
+                return;
+            }
+            rafId = requestAnimationFrame(animateRescue);
+        };
+        rafId = requestAnimationFrame(animateRescue);
+    }
+
+    _completeChapter3Finale() {
+        if (this.ch3State.finaleTriggered) return;
+        this.ch3State.finaleTriggered = true;
+        this.ch3State.gateCountdownActive = false;
+        if (this.ch3Combat) this.ch3Combat.stopCombat();
+
+        const hud = document.getElementById('ch3-slingshot-hud');
+        if (hud) hud.style.display = 'none';
+
+        if (this.ship) {
+            this.ship._inputLocked = true;
+            this.ship.velocity.set(0, 0, 0);
+        }
+        FridayVoice.stop();
+        if (this.dialogueSystem && this.dialogueSystem.isActive()) this.dialogueSystem.endConversation();
+        this.engine.input.exitPointerLock();
+        this.engine.input.setMode('ui');
+
+        const showVictory = () => {
+            this.engine.state.chapter3Complete = true;
+            if (this.engine) this.engine.renderSuspended = false;
+            const vic = document.getElementById('ch3-victory-overlay');
+            if (vic) {
+                vic.style.display = 'flex';
+                const btn = document.getElementById('ch3-replay-btn');
+                if (btn) btn.onclick = () => location.reload();
+            }
+            UI.notify('MISSION ACCOMPLISHED!', 'Welcome home to Solara, Ranger Eliron!', 'discovery', 8000);
+            this.engine.emit('chapter3-complete');
+        };
+
+        const overlay = document.getElementById('video-overlay');
+        const video = document.getElementById('space-jump-video');
+        const titleEl = document.getElementById('hyperdrive-title');
+        const statusEl = document.getElementById('hyperdrive-status');
+        const hudEl = document.getElementById('hyperdrive-hud');
+        if (overlay && video) {
+            let done = false;
+            let tId = null;
+            const fin = () => {
+                if (done) return;
+                done = true;
+                if (tId) clearTimeout(tId);
+                window.removeEventListener('keydown', onK);
+                video.pause();
+                video.onended = null;
+                overlay.style.display = 'none';
+                if (hudEl) hudEl.style.opacity = '0';
+                showVictory();
+            };
+            const onK = (e) => { if (e.code === 'KeyT' || e.code === 'Escape') fin(); };
+            window.addEventListener('keydown', onK);
+            overlay.style.display = 'block';
+            if (this.engine) this.engine.renderSuspended = true;
+            if (titleEl) titleEl.textContent = 'SOLARA HOME GATE MX-0';
+            if (statusEl) statusEl.textContent = 'JUMPCHAIN LOCKED // RETURNING TO SOLAR SYSTEM COMMAND';
+            if (hudEl) hudEl.style.opacity = '1';
+            video.currentTime = 0;
+            video.onended = fin;
+            video.onerror = fin;
+            tId = setTimeout(fin, 5500);
+            const pp = video.play();
+            if (pp !== undefined) pp.catch(() => {});
+        } else {
+            showVictory();
         }
     }
 

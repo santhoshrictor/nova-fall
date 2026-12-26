@@ -166,6 +166,7 @@ export function loadNebulaSkybox(scene) {
     // Positioned deep in the celestial void (-55,000 units away) as an ethereal, unobtrusive stellar cloud
     loader.load('assets/models/celestial/the_helix_nebula_-_eye_of_god.glb', (gltf) => {
         const helix = gltf.scene;
+        helix.name = 'helix-nebula-skybox';
         helix.scale.setScalar(14.0);
         helix.position.set(-14000, 6000, -55000);
         helix.rotation.set(0.2, 0.4, -0.1);
@@ -191,6 +192,7 @@ export function createNebula() {
     // The Helix Nebula - Eye of God (Focal Feature for Telescope + companion vista)
     loader.load('assets/models/celestial/the_helix_nebula_-_eye_of_god.glb', (gltf) => {
         const helix = gltf.scene;
+        helix.name = 'helix-nebula-skybox';
         helix.scale.setScalar(14.0);
         helix.position.set(-12000, 4200, -28000);
         helix.rotation.set(0.2, 0.4, -0.1);
@@ -2522,6 +2524,7 @@ export class BinarySectorSystem {
                     const yLight = new THREE.PointLight(0xffb444, 2.8, 35000, 0.35);
                     c.add(yellowFlare);
                     c.add(yLight);
+                    this.star01Mesh = c;
                 } else if (nm.includes('star02')) {
                     if (c.material) {
                         c.material.color.setHex(0xffffff);
@@ -2532,6 +2535,7 @@ export class BinarySectorSystem {
                     const wLight = new THREE.PointLight(0xffffff, 2.8, 35000, 0.35);
                     c.add(whiteFlare);
                     c.add(wLight);
+                    this.star02Mesh = c;
                 }
             });
             this.binaryStarsGroup.add(model);

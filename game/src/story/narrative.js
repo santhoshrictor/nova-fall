@@ -545,6 +545,84 @@ export const Characters = {
                 ]
             };
         }
+    },
+
+    chapter3: {
+        getGalacticArrival() {
+            return {
+                speaker: 'FRIDAY [AI]',
+                portrait: '💠',
+                nodes: [
+                    {
+                        text: "Jumpchain transit complete. Look around us, Eliron — we have entered the Galactic Core, inside the spiral dust lanes of the Milky Way!"
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Incredible... Look at that massive Black Hole anchoring the center. Is our Solara Home Jump Gate MX-0 out here?"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Detected at the far rim — SOLARA HOME GATE MX-0! However, its main capacitor requires all three orbital Relay Jump Gates powered first. Energize Relay Gates C-1, C-2, and C-3 to unlock the corridor home."
+                    }
+                ]
+            };
+        },
+        getRogueAmbushAlert() {
+            return {
+                speaker: 'FRIDAY [AI]',
+                portrait: '💠',
+                nodes: [
+                    {
+                        text: "WARNING! Hyper-signatures dropping out of dark space—that is the Rogue Helveta Mothership flanked by Dark-Smoke interceptors!"
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Those are the ships Khyron warned us about! [Left-Click] rapid blue plasma bolts, [Right-Click / B] 30-second Belly Plasma Blast, and [Y] Tactical Dodge Drift!"
+                    }
+                ]
+            };
+        },
+        getKhyronArmadaRescue() {
+            return {
+                speaker: 'KHYRON',
+                portrait: '⚔',
+                nodes: [
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Our thrusters are sputtering... that final shock-blast from the Helveta Mothership knocked us miles past the Black Hole!"
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "Do you need any help, Eliron?! Thirty Vanguard Jedi starfighters coming up from below your flank—didn't expect to pay back our Binary Sector debt this soon, did you?"
+                    },
+                    {
+                        speaker: 'ELIRON',
+                        portrait: '👨‍🚀',
+                        text: "Khyron! Seeing your squadron rise through the dust lanes is the best sight in the galaxy! Wait—check radar: all three Relay Gates behind us just vaporized!"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Confirmed, Ranger. Conventional thrust cannot reach SOLARA HOME GATE MX-0 in time—without Relay capacitors, the portal event horizon will collapse in ONE MINUTE!"
+                    },
+                    {
+                        speaker: 'KHYRON',
+                        portrait: '⚔',
+                        text: "We'll pin down Helveta's dreadnought fleet and jam their targeting grid! Use the Galactic Core Black Hole in front of you—let its gravity curve your trajectory into an Oberth slingshot!"
+                    },
+                    {
+                        speaker: 'FRIDAY [AI]',
+                        portrait: '💠',
+                        text: "Power to Engine Drive [1]! Orbit cleanly around the Black Hole ONCE without boosting, then ignite [SHIFT] at periapsis to rocket straight into MX-0 before 01:00 expires!"
+                    }
+                ]
+            };
+        }
     }
 };
 
@@ -815,6 +893,60 @@ export class StoryManager {
             : 'Escape through Jump Gate BX-9 [E] before the White Dwarf Type-Ia supernova!';
         this.missionObjectives = [
             { id: '2.5', text: stepText, active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    // ── CHAPTER 3: FINAL CONCLUSION (GALACTIC CORE & BLACK HOLE SLINGSHOT) ──
+    startChapter3() {
+        this.currentChapter = 3;
+        this.engine.state.chapter = 3;
+        this.engine.state.mission = '3.1';
+        this.engine.state.mapUnlocked = true;
+        this.setMission3_1Objectives(0);
+    }
+
+    setMission3_1Objectives(doneCount = 0) {
+        this.engine.state.mission = '3.1';
+        this.missionObjectives = [
+            { id: '3.1', text: `Power all 3 Relay Jumpchain Gates (${doneCount}/3 active) to unlock Main Gate MX-0`, active: true, complete: doneCount >= 3 }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission3_2Objectives(wave = 1) {
+        this.engine.state.mission = '3.2';
+        const waveLabels = {
+            1: 'Combat Wave 1/3: Destroy 10 Small Interceptors ([L-Click] Plasma | [RMB/B] Belly | [Y] Dodge)',
+            2: 'Combat Wave 2/3: Defeat 6 Heavy Rogue Fighters ([L-Click] | [RMB/B] | [Y] Dodge)',
+            3: 'Combat Wave 3/3: Destroy Escort & 6 Mothership Weak Points (3 Port / 3 Starboard)!'
+        };
+        this.missionObjectives = [
+            { id: '3.2', text: waveLabels[wave] || waveLabels[1], active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission3_3Objectives() {
+        this.engine.state.mission = '3.3';
+        this.missionObjectives = [
+            { id: '3.3', text: 'Fly to SOLARA HOME GATE MX-0 & press [E] to ignite Jumpchain!', active: true, complete: false }
+        ];
+        this._renderObjectives();
+    }
+
+    setMission3_5Objectives(phase = 'power', laps = 0) {
+        this.engine.state.mission = '3.5';
+        let txt = 'Press [1] Engine Drive & enter the Black Hole Slingshot Ring!';
+        if (phase === 'orbit') {
+            txt = `Black Hole Slingshot: Orbit cleanly around the event horizon (Lap ${laps}/1 — DO NOT BOOST yet!)`;
+        } else if (phase === 'boost') {
+            txt = 'OBERTH WINDOW OPEN! Align toward Main Gate MX-0 & PRESS [SHIFT] TO SLINGSHOT!';
+        } else if (phase === 'launch') {
+            txt = 'SLINGSHOT ENGAGED! Fly straight into SOLARA HOME GATE MX-0 before 01:00 expires!';
+        }
+        this.missionObjectives = [
+            { id: '3.5', text: txt, active: true, complete: false }
         ];
         this._renderObjectives();
     }

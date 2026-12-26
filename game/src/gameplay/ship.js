@@ -387,8 +387,30 @@ export class ShipController {
                 part.scale.setScalar(spec.scale);
                 part.traverse((c) => {
                     if (c.isMesh) {
-                        c.castShadow = true;
-                        c.receiveShadow = true;
+                        c.castShadow = false;
+                        c.receiveShadow = false;
+                        const mats = Array.isArray(c.material) ? c.material : [c.material];
+                        mats.forEach((m) => {
+                            if (!m) return;
+                            // Aggressively dim cyan/blue neon glare & metallic specular reflections on attached upgrade parts
+                            if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b > 0.02)) {
+                                m.emissiveIntensity = Math.min(m.emissiveIntensity ?? 1.0, 0.06);
+                                m.emissive.setRGB(
+                                    Math.min(0.14, m.emissive.r),
+                                    Math.min(0.22, m.emissive.g),
+                                    Math.min(0.32, m.emissive.b)
+                                );
+                            }
+                            if (m.color && (m.color.b > 0.45 || (m.color.r > 0.7 && m.color.g > 0.7 && m.color.b > 0.7))) {
+                                m.color.multiplyScalar(0.38);
+                            }
+                            if (typeof m.roughness === 'number') {
+                                m.roughness = Math.max(m.roughness, 0.56);
+                            }
+                            if (typeof m.metalness === 'number') {
+                                m.metalness = Math.min(m.metalness, 0.65);
+                            }
+                        });
                     }
                 });
                 if (this._upgradeGroups[partKey]) {

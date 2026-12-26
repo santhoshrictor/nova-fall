@@ -212,6 +212,38 @@ game/
   - Removed `oneShot: true` on `solarPlants` & `gateRX7` so accidental `[ESC]` exits allow re-opening with `[E]`.
   - Simplified Plant Gamma's circuit into a Spider-Man 2-style 3-node directional conduit puzzle (`3x4` grid).
 
+### [2026-12-26] — Realistic Enemy Shader Thrusters, Full Ch.2/Ch.3 Solid Collisions, Binary Radiation & Black Hole Capture
+- **Layered FBM Shader Thrusters for Helveta Mothership & Rogue Baby/Heavy Ships (`src/gameplay/chapter3Combat.js`):**
+  - Replaced basic `ConeGeometry` cones and aligned `mothership_helveta.glb` (`m.rotation.y = Math.PI`) so bow faces `+Z` and stern engine bells (`Cylinder.009..019`) face `-Z`.
+  - Added `_attachShaderThrusters()` using the same 3-layer (`Core` + `Main` + `Aura`) FBM volumetric plasma shader as Milano (`ship.js`), scaled proportionally for `mothership_helveta.glb` (`6` engine plumes), `space_ship.glb` (`3` plumes), and `space_ship (1).glb` (`2` plumes).
+- **Chapter 2 Full Solid Collisions & Binary/White Dwarf Thermal Radiation (`src/world/space.js`, `src/main.js`):**
+  - Added solid `checkCollision()` impact/bounce/damage across Binary Stars (`Star01`/`Star02`), Space Outpost, Mechanical Planet & its orbiting asteroids, Sector Planets, White Dwarf, Asteroid Belt, and Khyron's hull (leaving Jump Gates `BX-9` / `KS-4` non-blocking).
+  - Added live Thermal/UV Radiation hazard zones (`< 960m` around Binary Stars, `< 820m` around White Dwarf) with `#solar-warning`, heat rise, shield drain, audio/voice warning, and emergency corona deflection (`< 420m` / `< 360m`).
+- **Chapter 3 Black Hole Tight Photon Glow, Singularity Capture & Full Collisions (`src/world/chapter3Sector.js`, `src/main.js`):**
+  - Sized the yellowish photon-ring corona sprite around ONLY the measured central black sphere (`coreDiam * 1.52`) instead of a sector-wide sprite.
+  - Added solid collisions against all `6` Sector Planets, the Helveta Mothership's hull/wing zones, and active wave enemies (excluding Jump Gates `C-1..C-3` and `MX-0`).
+  - Added continuous Black Hole gravity well pull (`dist < 1650`), critical event-horizon pull/warning (`dist < 520`), and inner singularity capture (`dist < 210`) that pulls Milano into `(0,0,0)` and triggers mission failure.
+
+### [2026-12-26] — Chapter 3 Polish, Milano Glare Fix, Rebuilt Helveta Mothership, `[Y]` Dodge & 1-Lap Rescue Finale
+- **Milano Upgrade Glare Fix (`src/gameplay/ship.js`):**
+  - Clamped attached upgrade `emissiveIntensity <= 0.06`, darkened neon cyan/white albedo multipliers, raised roughness `>= 0.56`, and capped metalness `<= 0.65` inside `attachUpgradePart()` so rear Overdrive thruster pods and stripes render cleanly without bloom glare.
+- **Rebuilt Textured Helveta Mothership (`assets/models/ships/mothership_helveta.glb`, `src/gameplay/chapter3Combat.js`):**
+  - Rebuilt and exported a beveled dreadnought capital ship (`199 KB`) with packed `1024x1024` armored panel textures (`TexHelvetaSteel`, `TexHelvetaDark`, `TexHelvetaCrimson`), 6 stern crimson engine bells pointing `-Z`, multi-angle PointLight fill rig, and **`6` Reactor Weak Points (3 Port + 3 Starboard)**.
+- **Chapter 3 Environment, Combat, Cutscenes & Escape Climax (`src/main.js`, `src/world/space.js`, `src/world/chapter3Sector.js`, `src/story/narrative.js`, `index.html`):**
+  - Stripped leftover Iris/Helix nebulae (`helix-nebula-skybox` / `deep-space-nebulas`) during Chapter 3 ONLY while leaving Chapters 1 & 2 completely untouched.
+  - Removed red full-screen `flashDamage()` flashes during Chapter 3; added center Targeting Scope reticle (`#ch3-targeting-scope`), vertical `30s` side Belly Plasma loader (`[RMB / B]`), and `[Y]` Tactical Dodge Drift evasive roll (`dodgeInvuln`).
+  - Extended Rogue Fleet arrival to a full `10s` cutscene with timed FRIDAY & ELIRON reactions; changed Mission `3.3` so reaching **SOLARA HOME GATE MX-0** lets the player activate `[E]` first before the Mothership shock-blast triggers a **`10s` Stagger + 30 Khyron Jedi Starfighters Rising From Bottom** rescue cutscene (`deployKhyronArmada`), ~1-minute tactical conversation, **`01:00` countdown**, and **`1`-lap** Black Hole Oberth slingshot escape.
+
+### [2026-12-26] — Chapter 3 ("THE FINAL CONCLUSION"): Milky Way Core, Main Gate, 3-Wave Rogue Armada & Black Hole Slingshot
+- **Blender Main Gate & Optimized Helveta Mothership (`assets/models/main_jumpgate.glb`, `assets/models/ships/mothership_helveta.glb`):**
+  - Modeled `main_jumpgate.glb` matching Reference Image 1 (dark gunmetal octagonal ring, red-amber warning inner bands, symmetrical heavy side thruster pylons, glowing electric-blue portal horizon + slipstream rays).
+  - Decimated & optimized `helveta_space_battle_ship.glb` (`112.7 MB / 1.43M polys`) cleanly in Blender to [mothership_helveta.glb](file:///d:/stellar/stellar/game/assets/models/ships/mothership_helveta.glb) (`13.99 MB / 78.4k polys`) with glowing crimson Rogue booster exhaust cones.
+- **Galactic Core Sector & 50-Ship Allied Rescue (`src/world/chapter3Sector.js`):**
+  - Expanded `our_milky_way_galaxy.glb` around `(0,0,0)` into a navigable cosmic arena containing the Central Black Hole (`black_hole (1).glb`), `6` well-spaced planets, `3` Relay Gates (`C-1`..`C-3`), giant Main Home Gate (`MX-0`), Black Hole orbital slingshot rings, and Khyron's `50`-fighter Vanguard Armada rendered cleanly via `THREE.InstancedMesh`.
+- **3 Relay Puzzles, 3-Wave Action Combat & Slingshot Escape (`src/gameplay/chapter3Combat.js`, `src/story/narrative.js`, `index.html`, `src/main.js`):**
+  - Added 3 quick calibration mini-games for `C-1..C-3`, Rogue Fleet arrival cutscene, Wave 1 (`10` small black-smoke `space_ship (1).glb` fighters), Wave 2 (`6` heavy `space_ship.glb` fighters), and Wave 3 (`1` close escort + `4` glowing Reactor Weak Points on `mothership_helveta.glb`), with `[Left-Click]` blue plasma bolts, FRIDAY dorsal auto-turret cover fire, and `[Right-Click]` `30s` Heavy Belly Plasma Cannon blast.
+  - Added climax Mothership knockback, Relay Gate destruction, Khyron 50-ship arrival, `02:00` Main Gate collapse countdown, and `[1]` Engine -> `2`-lap Black Hole Gravity Orbit -> `[SHIFT]` Oberth Slingshot escape finale + `Alt + K` dev shortcut.
+
 ### [2026-12-25] — Chapter 2 ("A NEW ALLY"): Binary Star Sector, Ship Hardpoints, Khyron, White Dwarf Supernova & `Alt + J` Shortcut
 - **Interactive Halfway Cutscene 1 (`[E]` + Mouse QTE), 3D Tow Rope, In-Flight Subtitles, Smooth Finale & Performance Optimization (`assets/models/ships/tow_coupler.glb`, `assets/video/ch2_supernova_finale.mp4`, `src/core/engine.js`, `src/world/space.js`, `index.html`, `src/main.js`):**
   - Triggers Cutscene 1 right at halfway (`~50%`) between Space Outpost and Mechanical Planet: first highlighting the radar lock (`#ch2-cutscene1-radar`), then illuminating Khyron's burning damaged starfighter (`jedi_star_fighter_damaged.glb`) with a 3-point + fire-glow rig while the player completes a Spider-Man-style **Hold `[E]` + Drag Cursor into Target Circle** QTE (`#ch2-qte-stage`) to bank into a razor-thin near-miss (collision cleanly restarts `Mission 2.2`).

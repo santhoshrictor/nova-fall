@@ -8,23 +8,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MathUtils as MU, UI } from '../core/engine.js';
 import { createMoon } from '../world/space.js?v=20261225-7';
 
-let _stargateTemplatePromise = null;
-function loadStargateTemplate() {
-    if (!_stargateTemplatePromise) {
+const _gateTemplateCache = {};
+function loadStargateTemplate(modelPath = 'assets/models/stargate.glb') {
+    if (!_gateTemplateCache[modelPath]) {
         const loader = new GLTFLoader();
-        _stargateTemplatePromise = new Promise((resolve, reject) => {
+        _gateTemplateCache[modelPath] = new Promise((resolve, reject) => {
             loader.load(
-                'assets/models/stargate.glb',
+                modelPath,
                 (gltf) => resolve(gltf.scene),
                 undefined,
                 (err) => {
-                    _stargateTemplatePromise = null;
+                    delete _gateTemplateCache[modelPath];
                     reject(err);
                 }
             );
         });
     }
-    return _stargateTemplatePromise;
+    return _gateTemplateCache[modelPath];
 }
 
 // ── JUMPCHAIN GATE ─────────────────────────────────────────
@@ -95,9 +95,10 @@ export class JumpchainGate {
         this.stargatePortal = null;
         this.stargateInnerRing = null;
         this._gateMats = [];
-        loadStargateTemplate()
+        const modelPath = this.config.modelPath || 'assets/models/stargate.glb';
+        loadStargateTemplate(modelPath)
             .then((template) => this._attachStargateModel(template))
-            .catch((err) => console.warn('Could not load assets/models/stargate.glb, keeping fallback gate:', err));
+            .catch((err) => console.warn(`Could not load ${modelPath}, keeping fallback gate:`, err));
 
         // Update visual state
         this._updateVisualState();
@@ -159,6 +160,41 @@ export class JumpchainGate {
 
         this.stargateModel = model;
         this.group.add(model);
+
+        // If custom gate GLB (e.g. main_jumpgate.glb) doesn't include a built-in portal disc, attach a glowing plasma horizon!
+        if (!this.stargatePortal) {
+            const pRadius = this.config.type === 'main_gate' ? r * 0.72 : r * 0.78;
+            const pGeo = new THREE.CircleGeometry(pRadius, 48);
+            const pMat = new THREE.MeshBasicMaterial({
+                color: this.config.type === 'main_gate' ? 0x1888ff : 0x44ccff,
+                transparent: true,
+                opacity: 0.75,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const pMesh = new THREE.Mesh(pGeo, pMat);
+            this.stargatePortal = pMesh;
+            this.group.add(pMesh);
+
+            if (this.config.type === 'main_gate') {
+                // Streaming blue slipstream rays matching Reference Image 1
+                const rayMat = new THREE.MeshBasicMaterial({
+                    color: 0x33aaff,
+                    transparent: true,
+                    opacity: 0.24,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                const rayGeo = new THREE.CylinderGeometry(0.9, 2.2, r * 2.6, 8, 1, true);
+                rayGeo.rotateX(Math.PI / 2);
+                [[-r * 0.28, r * 0.22], [r * 0.26, -r * 0.24], [0, r * 0.36]].forEach(([rx, ry]) => {
+                    const ray = new THREE.Mesh(rayGeo, rayMat);
+                    ray.position.set(rx, ry, 0);
+                    this.group.add(ray);
+                });
+            }
+        }
 
         if (this._fallbackGroup) {
             this.group.remove(this._fallbackGroup);

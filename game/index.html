@@ -3503,7 +3503,130 @@ html, body {
         <button id="ch2-explosion-skip-btn" type="button" style="position:absolute;top:24px;right:28px;z-index:3;padding:8px 16px;background:rgba(24,10,6,0.78);border:1px solid #ff9933;color:#ffaa44;font-family:'Orbitron',monospace;font-size:12px;letter-spacing:2px;cursor:pointer;">SKIP [T]</button>
     </div>
 
+    <!-- ═══ CHAPTER 3 RELAY GATE CALIBRATION MINI-GAME MODAL ═══ -->
+    <div id="ch3-gate-mg-modal" style="position:fixed;inset:0;z-index:8800;display:none;align-items:center;justify-content:center;background:rgba(2,8,18,0.82);backdrop-filter:blur(6px);">
+        <div style="width:620px;max-width:94vw;padding:22px 26px;background:rgba(6,16,32,0.96);border:1.5px solid #00e5ff;border-radius:10px;font-family:'Orbitron',monospace;color:#eef7ff;box-shadow:0 0 36px rgba(0,229,255,0.32);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <div id="ch3-mg-title" style="font-size:15px;font-weight:900;color:#00e5ff;letter-spacing:2px;">RELAY GATE // PHASE VECTOR LOCK</div>
+                <button id="ch3-mg-close" type="button" style="background:transparent;border:1px solid rgba(255,255,255,0.3);color:#fff;padding:4px 10px;border-radius:4px;cursor:pointer;font-family:'Orbitron',monospace;font-size:11px;">ABORT</button>
+            </div>
+            <div id="ch3-mg-desc" style="font-family:'Inter',sans-serif;font-size:13px;color:#b8d8f0;margin-bottom:14px;">Align the relay ring smoothly into the target phase window.</div>
+            <div id="ch3-mg-stage"></div>
+            <div id="ch3-mg-status" style="margin-top:10px;text-align:center;font-size:12px;font-weight:700;letter-spacing:2px;color:#7ce8ff;">DRAG SLIDER TO LOCK GATE PHASE</div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 3 CENTER TARGETING SCOPE RETICLE ═══ -->
+    <style>
+        #ch3-targeting-scope {
+            position: fixed;
+            left: 50%;
+            top: 48%;
+            transform: translate(-50%, -50%);
+            z-index: 4110;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            pointer-events: none;
+        }
+        #ch3-targeting-scope .scope-ring {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(0, 229, 255, 0.72);
+            box-shadow: 0 0 12px rgba(0, 229, 255, 0.25), inset 0 0 8px rgba(0, 229, 255, 0.14);
+            position: relative;
+            transition: all 0.12s ease-out;
+        }
+        #ch3-targeting-scope .scope-dot {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            width: 5px;
+            height: 5px;
+            border-radius: 50%;
+            background: #00e5ff;
+            transform: translate(-50%, -50%);
+        }
+        #ch3-targeting-scope.locked .scope-ring {
+            width: 64px;
+            height: 64px;
+            border-color: #ffdd55;
+            box-shadow: 0 0 18px rgba(255, 221, 85, 0.55), inset 0 0 10px rgba(255, 221, 85, 0.25);
+        }
+        #ch3-targeting-scope.locked .scope-dot {
+            background: #ff4433;
+            width: 6px;
+            height: 6px;
+        }
+        #ch3-scope-tag {
+            margin-top: 6px;
+            font-family: 'Orbitron', monospace;
+            font-size: 9px;
+            letter-spacing: 1.6px;
+            color: #7ce8ff;
+            text-shadow: 0 1px 4px #000;
+        }
+        #ch3-targeting-scope.locked #ch3-scope-tag {
+            color: #ffdd55;
+        }
+    </style>
+    <div id="ch3-targeting-scope">
+        <div class="scope-ring"><div class="scope-dot"></div></div>
+        <div id="ch3-scope-tag">SCOPE READY</div>
+    </div>
+
+    <!-- ═══ CHAPTER 3 ACTION COMBAT HUD (WAVE + SIDE 30S BELLY LOADER + [Y] DODGE) ═══ -->
+    <div id="ch3-combat-hud" style="position:fixed;right:24px;top:245px;z-index:4100;display:none;width:280px;padding:12px 15px;background:rgba(8,14,28,0.86);border:1px solid rgba(0,229,255,0.45);border-radius:8px;font-family:'Orbitron',monospace;color:#eef7ff;pointer-events:none;box-shadow:0 0 22px rgba(0,229,255,0.22);">
+        <div style="display:flex;gap:12px;align-items:stretch;">
+            <div style="flex:1;">
+                <div id="ch3-wave-label" style="font-size:11px;font-weight:900;color:#ff6666;letter-spacing:1.8px;margin-bottom:4px;">WAVE 1 / 3 // LIGHT SWARM</div>
+                <div id="ch3-hostiles-label" style="font-size:11px;color:#cce6ff;margin-bottom:8px;">HOSTILES REMAINING: 10</div>
+                <div id="ch3-dodge-status" style="font-size:10px;font-weight:800;color:#00ffaa;letter-spacing:1.3px;margin-bottom:8px;">DODGE [Y]: READY</div>
+                <div id="ch3-belly-status" style="font-size:10px;font-weight:800;color:#e066ff;letter-spacing:1.3px;margin-bottom:6px;">READY [RMB / B]</div>
+                <div style="font-family:'Inter',sans-serif;font-size:11px;color:#8bb4d8;line-height:1.35;">[L-Click] Plasma · [RMB/B] Belly · [Y] Dodge · FRIDAY Turret</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:center;justify-content:space-between;">
+                <div style="font-size:8px;color:#c9a6ff;letter-spacing:1px;margin-bottom:4px;">30S</div>
+                <div style="width:14px;height:106px;background:rgba(255,255,255,0.12);border:1px solid rgba(190,120,255,0.4);border-radius:4px;overflow:hidden;display:flex;align-items:flex-end;">
+                    <div id="ch3-belly-fill" style="width:100%;height:100%;background:linear-gradient(180deg,#38c8ff,#a844ff);transition:height 0.1s linear;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 3 BLACK HOLE GRAVITATIONAL SLINGSHOT & 1:00 GATE TIMER HUD ═══ -->
+    <div id="ch3-slingshot-hud" style="position:fixed;top:76px;left:50%;transform:translateX(-50%);z-index:4150;display:none;width:460px;max-width:92vw;padding:12px 18px;background:rgba(18,8,10,0.9);border:1.5px solid #ff6633;border-radius:8px;font-family:'Orbitron',monospace;color:#fff2e8;text-align:center;pointer-events:none;box-shadow:0 0 28px rgba(255,90,30,0.38);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <span style="font-size:11px;color:#ff8855;letter-spacing:2px;">⚠ MAIN GATE MX-0 COLLAPSE</span>
+            <span id="ch3-gate-timer" style="font-size:19px;font-weight:900;color:#ffdd88;letter-spacing:2px;">01:00</span>
+        </div>
+        <div id="ch3-sling-step" style="font-size:12px;font-weight:800;color:#00e5ff;letter-spacing:1.5px;margin-bottom:6px;">STEP 1: PRESS [1] ENGINE DRIVE & ORBIT BLACK HOLE (0/1 LAPS)</div>
+        <div style="width:100%;height:7px;background:rgba(255,255,255,0.14);border-radius:4px;overflow:hidden;">
+            <div id="ch3-sling-fill" style="width:0%;height:100%;background:linear-gradient(90deg,#00e5ff,#ffd700);"></div>
+        </div>
+    </div>
+
+    <!-- ═══ CHAPTER 3 FINAL VICTORY & EPILOGUE OVERLAY ═══ -->
+    <div id="ch3-victory-overlay" style="position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:radial-gradient(circle at center,rgba(12,32,64,0.94),rgba(2,6,14,0.98));">
+        <div style="width:680px;max-width:92vw;padding:30px 34px;background:rgba(6,16,34,0.95);border:2px solid #ffd700;border-radius:12px;font-family:'Orbitron',monospace;color:#f0f8ff;text-align:center;box-shadow:0 0 48px rgba(255,215,0,0.28);">
+            <div style="font-size:12px;letter-spacing:4px;color:#00e5ff;margin-bottom:8px;">SOLAR SYSTEM COMMAND // RETURN VECTOR COMPLETE</div>
+            <div style="font-size:26px;font-weight:900;color:#ffd700;letter-spacing:3px;margin-bottom:14px;">NOVA//FALL: FINAL CONCLUSION</div>
+            <p style="font-family:'Inter',sans-serif;font-size:15px;line-height:1.6;color:#d6e8fa;margin-bottom:18px;">
+                Using a single-lap gravitational slingshot and Oberth periapsis ignition around the Galactic Core Black Hole,
+                Rookie Space Ranger Eliron &amp; FRIDAY broke clear before MX-0 collapsed—while Khyron's 30-ship Vanguard Armada shattered the Helveta Mothership blockade.
+            </p>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;text-align:left;font-family:'Inter',sans-serif;font-size:12px;color:#b8d8f5;background:rgba(0,229,255,0.06);padding:14px;border-radius:8px;border:1px solid rgba(0,229,255,0.22);margin-bottom:20px;">
+                <div>• <strong style="color:#ffd700;">Ch.1 Dyson &amp; Optics:</strong> Orbital gravity, cryogenic cooling &amp; stellar spectroscopy</div>
+                <div>• <strong style="color:#ffd700;">Ch.2 Binary Remnants:</strong> Mass-transfer binaries &amp; Type-Ia White Dwarf detonation</div>
+                <div>• <strong style="color:#ffd700;">Ch.3 Galactic Core:</strong> Black Hole accretion horizons &amp; Milky Way structure</div>
+                <div>• <strong style="color:#ffd700;">Ch.3 Oberth Assist:</strong> Angular momentum capture &amp; gravitational slingshot boost</div>
+            </div>
+            <button id="ch3-replay-btn" type="button" style="padding:11px 28px;background:rgba(0,229,255,0.18);border:1.5px solid #00e5ff;color:#00e5ff;font-family:'Orbitron',monospace;font-size:13px;font-weight:800;letter-spacing:2px;border-radius:6px;cursor:pointer;">RETURN TO TITLE SCREEN</button>
+        </div>
+    </div>
+
     <!-- ═══ GAME ENTRY POINT ═══ -->
-    <script type="module" src="src/main.js?v=20261225-10"></script>
+    <script type="module" src="src/main.js?v=20261226-5"></script>
 </body>
 </html>
