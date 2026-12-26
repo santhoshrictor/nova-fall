@@ -6,14 +6,14 @@
 import * as THREE from 'three';
 import { GameEngine, GameState, UI, MathUtils as MU } from './core/engine.js';
 import { ShipController } from './gameplay/ship.js?v=20261226-4';
-import { AureliaSystem, BinarySectorSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261226-5';
+import { AureliaSystem, BinarySectorSystem, createOrbitLine, createWaypointMarker, NavGlideRings, createStarfield, createDeepSpaceDome, createNebula, createMoon, createStrangeSignal, createAbandonedRelay, createFirstAnomaly, createThreeSignalMarkers } from './world/space.js?v=20261226-6';
 import { JumpchainGate, JumpSequence, GateActivation } from './gameplay/jumpchain.js?v=20261225-7';
 import { AureliaSkyport, Observatory, InteractionSystem, StationInterior, RangerOutpostStation, CommunicationRelaySatellite, SolarPowerPlant } from './world/world.js?v=20261225-7';
 import { ScanningSystem, CosmicAtlas, TelescopeSystem } from './gameplay/science.js';
 import { DialogueSystem, StoryManager, Characters } from './story/narrative.js?v=20261226-4';
 import { AudioManager, MusicSystem, FridayVoice } from './core/audio.js';
 import { SaveSystem, ConsequenceTracker } from './core/systems.js';
-import { Chapter0Scene } from './story/chapter0.js?v=20261225-7';
+import { Chapter0Scene } from './story/chapter0.js?v=20261226-6';
 import { CombatSystem } from './gameplay/combat.js';
 import { ShipRepair2DMiniGame } from './gameplay/shipRepair2D.js';
 import { SolarPlantMiniGame } from './gameplay/solarPlantMiniGames.js?v=20261224-12';
@@ -1891,8 +1891,14 @@ class NovaFallGame {
             const el = document.getElementById(id);
             if (el) el.style.display = 'none';
         });
+        if (!scene.getObjectByName('ch3-outer-space-dome')) {
+            scene.add(createDeepSpaceDome(58000));
+        }
         if (!scene.getObjectByName('starfield')) {
-            scene.add(createStarfield(3800));
+            scene.add(createStarfield(3200));
+        }
+        if (!scene.getObjectByName('deep-space-nebulas')) {
+            scene.add(createNebula());
         }
 
         // 1. Clean up Aurelia System planets, stations, gates & Chapter 1 POIs while keeping skybox & ship
@@ -6237,11 +6243,11 @@ class NovaFallGame {
             if (this.ch3Combat) { this.ch3Combat.dispose(); this.ch3Combat = null; }
             if (this.ch3Sector) { this.ch3Sector.removeFromScene(); this.ch3Sector = null; }
 
-            // Remove Chapter 1/2 Iris/Helix nebulae and old starfield in Chapter 3 ONLY so Milky Way GLB stands out cleanly!
+            // Remove Chapter 0/1/2 Iris/Helix nebulae, outer-space dome & old starfield in Chapter 3 ONLY so Milky Way GLB stands out cleanly!
             const ch3SceneStrip = [];
             scene.traverse((obj) => {
                 const n = (obj.name || '').toLowerCase();
-                if (n.includes('nebula') || n.includes('helix') || n === 'starfield') {
+                if (n.includes('nebula') || n.includes('helix') || n === 'starfield' || n === 'ch3-outer-space-dome') {
                     ch3SceneStrip.push(obj);
                 }
             });

@@ -32,6 +32,39 @@ function createNebulaTexture(colorCenter, colorMid, colorEdge) {
     return texture;
 }
 
+// ── CHAPTER 3 OUTER SPACE COSMIC DOME (SHARED CLEAN BACKDROP) ──
+export function createDeepSpaceDome(radius = 58000) {
+    const skyGeo = new THREE.SphereGeometry(radius, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        uniforms: { uTime: { value: 0 } },
+        vertexShader: `
+            varying vec3 vDir;
+            void main() {
+                vDir = normalize(position);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+        `,
+        fragmentShader: `
+            varying vec3 vDir;
+            void main() {
+                float band = exp(-abs(vDir.y) * 5.8);
+                float swirl = 0.5 + 0.5 * sin(vDir.x * 5.0 + vDir.z * 4.0);
+                vec3 deepVoid = vec3(0.006, 0.009, 0.022);
+                vec3 coreGlow = mix(vec3(0.03, 0.07, 0.17), vec3(0.14, 0.07, 0.22), swirl);
+                vec3 col = mix(deepVoid, coreGlow, band * 0.52);
+                gl_FragColor = vec4(col, 1.0);
+            }
+        `
+    });
+    const dome = new THREE.Mesh(skyGeo, skyMat);
+    dome.name = 'ch3-outer-space-dome';
+    dome.renderOrder = -200;
+    return dome;
+}
+
 // ── STARFIELD SKYBOX & CONSTELLATIONS ──────────────────────
 
 export function createStarfield(count = 5000, radius = 48000) {
@@ -159,6 +192,55 @@ export function createConstellations(scene) {
 
 // ── DEEP-SPACE NEBULA GLB INTEGRATION ──────────────────────
 
+function _applyCleanNebulaShader(root, layerScale = 1.0) {
+    root.traverse((c) => {
+        if (!c.isMesh || !c.material) return;
+        const origMat = Array.isArray(c.material) ? c.material[0] : c.material;
+        const tex = origMat.map || null;
+        if (!tex) {
+            c.visible = false;
+            return;
+        }
+        const isStarCard = (origMat.name || '').toLowerCase().includes('stars');
+        const layerOpacity = (isStarCard ? 0.30 : 0.24) * layerScale;
+        c.material = new THREE.ShaderMaterial({
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            fog: false,
+            side: THREE.DoubleSide,
+            uniforms: {
+                uMap: { value: tex },
+                uOpacity: { value: layerOpacity }
+            },
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform sampler2D uMap;
+                uniform float uOpacity;
+                varying vec2 vUv;
+                void main() {
+                    vec4 texel = texture2D(uMap, vUv);
+                    float dist = length(vUv - vec2(0.5));
+                    // Circular soft vignette guarantees ZERO square cutout edges near quad border
+                    float radial = 1.0 - smoothstep(0.22, 0.46, dist);
+                    float luma = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
+                    float darkGate = smoothstep(0.08, 0.32, luma);
+                    float alpha = texel.a * radial * darkGate * uOpacity;
+                    if (alpha <= 0.003) discard;
+                    gl_FragColor = vec4(texel.rgb * alpha, alpha);
+                }
+            `
+        });
+        c.renderOrder = -120;
+    });
+}
+
 export function loadNebulaSkybox(scene) {
     const loader = new GLTFLoader();
 
@@ -170,13 +252,7 @@ export function loadNebulaSkybox(scene) {
         helix.scale.setScalar(14.0);
         helix.position.set(-14000, 6000, -55000);
         helix.rotation.set(0.2, 0.4, -0.1);
-        helix.traverse((child) => {
-            if (child.isMesh) {
-                child.material.depthWrite = false;
-                child.material.fog = false;
-                child.renderOrder = -100; // Render behind solar system bodies
-            }
-        });
+        _applyCleanNebulaShader(helix, 1.0);
         scene.add(helix);
     }, undefined, (err) => {
         console.warn('Could not load helix nebula:', err);
@@ -189,27 +265,15 @@ export function createNebula() {
 
     const loader = new GLTFLoader();
 
-    // The Helix Nebula - Eye of God (Focal Feature for Telescope + companion vista)
+    // Single Iris / Helix Nebula (radial vignette + luma gate removes square card cutouts & white core blowout)
     loader.load('assets/models/celestial/the_helix_nebula_-_eye_of_god.glb', (gltf) => {
         const helix = gltf.scene;
         helix.name = 'helix-nebula-skybox';
         helix.scale.setScalar(14.0);
         helix.position.set(-12000, 4200, -28000);
         helix.rotation.set(0.2, 0.4, -0.1);
-        helix.traverse((c) => {
-            if (c.isMesh) {
-                c.material.depthWrite = false;
-                c.material.fog = false;
-                c.renderOrder = -100;
-            }
-        });
+        _applyCleanNebulaShader(helix, 1.0);
         group.add(helix);
-
-        const twin = helix.clone(true);
-        twin.scale.setScalar(10.5);
-        twin.position.set(16500, 3100, -22000);
-        twin.rotation.set(-0.25, -0.8, 0.3);
-        group.add(twin);
     }, undefined, (err) => {
         console.warn('Could not load helix nebula:', err);
     });
@@ -1205,8 +1269,13 @@ export class AureliaSystem {
     }
 
     _build() {
+        // Outer space cosmic sky dome matching Chapter 3's backdrop (no Milky Way GLB in Ch1/Ch2)
+        this.outerSpaceDome = createDeepSpaceDome(58000);
+        this.scene.add(this.outerSpaceDome);
+        this.objects.push(this.outerSpaceDome);
+
         // Starfield
-        this.starfield = createStarfield(8000);
+        this.starfield = createStarfield(3200);
         this.scene.add(this.starfield);
         this.objects.push(this.starfield);
 
@@ -1214,7 +1283,7 @@ export class AureliaSystem {
         this.constellations = createConstellations(this.scene);
         this.objects.push(this.constellations);
 
-        // Nebula backdrop
+        // Single Iris / Helix Nebula backdrop (additive, black-cutout-free)
         this.nebula = createNebula();
         this.scene.add(this.nebula);
         this.objects.push(this.nebula);
@@ -2192,17 +2261,15 @@ export class NavGlideRings {
 // ── DAMAGED SPACE SCENE (Chapter 0) ───────────────────────
 
 export function createDamagedSpaceScene(scene) {
-    // Dark, lonely — just stars and debris
-    const starfield = createStarfield(4000);
+    // Same outer space sky dome + pinpoint stars (no galaxy GLB) + single Iris nebula
+    const outerSpaceDome = createDeepSpaceDome(58000);
+    scene.add(outerSpaceDome);
+
+    const starfield = createStarfield(3200);
     scene.add(starfield);
 
-    // Subtle nebula
+    // Subtle single nebula
     const nebula = createNebula();
-    nebula.traverse(child => {
-        if (child.material) {
-            child.material.opacity *= 0.5;
-        }
-    });
     scene.add(nebula);
 
     // Debris field around player
@@ -2272,6 +2339,7 @@ export function createDamagedSpaceScene(scene) {
             emergencyLight.intensity = 0.5 + Math.sin(Date.now() * 0.005) * 0.4;
         },
         removeFromScene(scene) {
+            scene.remove(outerSpaceDome);
             scene.remove(starfield);
             scene.remove(nebula);
             scene.remove(debrisGroup);

@@ -212,6 +212,13 @@ game/
   - Removed `oneShot: true` on `solarPlants` & `gateRX7` so accidental `[ESC]` exits allow re-opening with `[E]`.
   - Simplified Plant Gamma's circuit into a Spider-Man 2-style 3-node directional conduit puzzle (`3x4` grid).
 
+### [2026-12-26] — Unified Chapter 0/1/2 Outer Space Dome & Black-Cutout-Free Single Iris Nebula
+- **Chapter 3 Outer Space Backdrop Across Chapters 0, 1 & 2 (`src/world/space.js`, `src/story/chapter0.js`, `src/main.js`):**
+  - Extracted shared `createDeepSpaceDome(58000)` matching Chapter 3's deep cosmic sky gradient shell + pinpoint `createStarfield(3200)` across Chapter 0 (`Chapter0Scene` & `createDamagedSpaceScene`), Chapter 1 (`AureliaSystem`), and Chapter 2 (`_startChapter2`), keeping `our_milky_way_galaxy.glb` exclusively in Chapter 3.
+- **Single Iris / Helix Nebula & Zero Black Cutouts (`src/world/space.js`):**
+  - Removed the cloned duplicate nebula (`twin`) in `createNebula()` so Chapters 1 & 2 contain a single Iris/Helix nebula (`the_helix_nebula_-_eye_of_god.glb`).
+  - Converted all nebula card materials to `AdditiveBlending` (`transparent: true`, `depthWrite: false`, `fog: false`, `side: THREE.DoubleSide`, `renderOrder: -120`) so dark texture background cards blend invisibly into the deep cosmic outer space dome instead of drawing black rectangular cutouts.
+
 ### [2026-12-26] — Realistic Enemy Shader Thrusters, Full Ch.2/Ch.3 Solid Collisions, Binary Radiation & Black Hole Capture
 - **Layered FBM Shader Thrusters for Helveta Mothership & Rogue Baby/Heavy Ships (`src/gameplay/chapter3Combat.js`):**
   - Replaced basic `ConeGeometry` cones and aligned `mothership_helveta.glb` (`m.rotation.y = Math.PI`) so bow faces `+Z` and stern engine bells (`Cylinder.009..019`) face `-Z`.

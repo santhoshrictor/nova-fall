@@ -5,7 +5,7 @@
 
 import * as THREE from 'three';
 import { UI } from '../core/engine.js';
-import { createDamagedSpaceScene } from '../world/space.js?v=20261225-7';
+import { createDamagedSpaceScene, createDeepSpaceDome, createStarfield } from '../world/space.js?v=20261226-6';
 import { JumpchainGate, JumpSequence, GateActivation } from '../gameplay/jumpchain.js?v=20261225-7';
 import { ShipController } from '../gameplay/ship.js?v=20261225-1';
 import { FridayVoice } from '../core/audio.js';
@@ -282,13 +282,16 @@ export class Chapter0Scene {
         window.addEventListener('contextmenu', this._onContextMenu);
 
         // ══════════════════════════════════════════════════════
-        // PLEASANT BRIGHTER COLORFUL NEBULA COSMIC ATMOSPHERE
+        // OUTER SPACE SKY DOME & CRISP STARFIELD (MATCHING CH.3 VOID, NO GALAXY GLB)
         // ══════════════════════════════════════════════════════
-        this.scene.background = new THREE.Color(0x0b1834);
-        this.scene.fog = new THREE.FogExp2(0x0c1a3a, 0.00008);
+        this.scene.background = new THREE.Color(0x02040a);
+        this.scene.fog = null;
+
+        this.outerSpaceDome = createDeepSpaceDome(58000);
+        this.scene.add(this.outerSpaceDome);
 
         // ── VOLUMETRIC 360° STARFIELD ──────────────────────────
-        this.starfield = createVolumetricStarfield(5500);
+        this.starfield = createStarfield(3200);
         this.scene.add(this.starfield);
 
         // ── RICH COLORFUL COSMIC NEBULA CLOUDS (cyan + violet + warm amber) ──
@@ -1081,6 +1084,7 @@ export class Chapter0Scene {
             if (this.cosmicDust)  { this.scene.remove(this.cosmicDust);  this.cosmicDust  = null; }
             if (this.debrisField) { this.scene.remove(this.debrisField); this.debrisField = null; }
             if (this.starfield)   { this.scene.remove(this.starfield);   this.starfield   = null; }
+            if (this.outerSpaceDome) { this.scene.remove(this.outerSpaceDome); this.outerSpaceDome = null; }
             if (this.ship && this.ship.dashboard) this.scene.remove(this.ship.dashboard);
             if (this.jumpSequence) this.jumpSequence.active = false;
 
@@ -1438,6 +1442,10 @@ export class Chapter0Scene {
         if (this.starfield) {
             this.scene.remove(this.starfield);
             this.starfield = null;
+        }
+        if (this.outerSpaceDome) {
+            this.scene.remove(this.outerSpaceDome);
+            this.outerSpaceDome = null;
         }
     }
 }
